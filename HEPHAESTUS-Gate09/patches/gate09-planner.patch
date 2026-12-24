@@ -1,0 +1,110 @@
+--- a/heph.py
++++ b/heph.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""HEPHAESTUS Gate 08 CLI. Read-only reasoning and catalog rendering; no plan or apply."""
++"""HEPHAESTUS Gate 09 CLI. Governed saved planning only; no apply."""
+ import argparse
+ import json
+ import sys
+@@ -11,7 +11,7 @@
+ 
+ def main():
+     parser=argparse.ArgumentParser(description=__doc__)
+-    parser.add_argument("command",choices=["identity","heartbeat","discover","reason","catalog","render"])
++    parser.add_argument("command",choices=["identity","heartbeat","discover","reason","catalog","render","plan"])
+     parser.add_argument("--snapshot",action="store_true",help="Include normalized inventory (sensitive IDs)")
+     parser.add_argument("--details",action="store_true",help="Show sensitive normalized IDs for reason or render")
+     args=parser.parse_args()
+@@ -25,19 +25,23 @@
+             print(json.dumps(catalog_report()))
+             return 0
+         settings=load()
+-        if args.command in {"reason","render"}:
++        if args.command in {"reason","render","plan"}:
+             from core.reasoning_flow import run_reason
+             from core.catalog_flow import run_render
+             from core.reasoning_input import MAX_INPUT
+             def deadline(signum,frame):
+                 raise TimeoutError("reasoning deadline")
+             signal.signal(signal.SIGALRM,deadline)
+-            signal.alarm(180)
++            signal.alarm(480 if args.command=="plan" else 180)
+             try:
+                 # Explicit bounded stdin only; EOF required. No argv prompt or file path.
+                 raw=sys.stdin.buffer.read(MAX_INPUT+1)
+-                runner=run_render if args.command=="render" else run_reason
+-                result,rc=runner(settings,raw,details=args.details)
++                if args.command=="plan":
++                    from core.planning_flow import run_plan
++                    result,rc=run_plan(settings,raw)
++                else:
++                    runner=run_render if args.command=="render" else run_reason
++                    result,rc=runner(settings,raw,details=args.details)
+                 print(json.dumps(result))
+                 return rc
+             finally:
+--- a/scripts/operations/build_gate06_release.py
++++ b/scripts/operations/build_gate06_release.py
+@@ -29,7 +29,7 @@
+ LOCKS=["runtime/requirements.lock","runtime/gate05-requirements.lock"]
+ 
+ def build(target_file, *, gate="gate06", additional_files=(), generated_files=None):
+-    if gate not in {"gate06","gate07","gate08"}:raise ValueError("unsupported release gate")
++    if gate not in {"gate06","gate07","gate08","gate09"}:raise ValueError("unsupported release gate")
+     with target_file.open("rb") as f:raw=f.read(16385)
+     if len(raw)>16384:raise ValueError("target too large")
+     t=parse_contract(ApprovedTarget,raw)
+@@ -71,7 +71,7 @@
+                 if "__pycache__" in p.parts:continue
+                 tar.add(p,arcname=p.relative_to(stage),recursive=False)
+         sha=digest(archive);dest=base/(sha+".tar.gz")
+-        if archive.stat().st_size>150*1024*1024:raise ValueError("archive too large")
++        if archive.stat().st_size>(400 if gate=="gate09" else 150)*1024*1024:raise ValueError("archive too large")
+         with dest.open("xb") as f,archive.open("rb") as source:shutil.copyfileobj(source,f)
+         dest.chmod(0o600)
+         print("RELEASE_SHA256="+sha);print("RELEASE_FILE="+str(dest))
+--- a/scripts/operations/rotate_gate06_release.py
++++ b/scripts/operations/rotate_gate06_release.py
+@@ -34,7 +34,7 @@
+         security_group_ids=(g[0]["GroupId"],),ami_ids=(c["ami_id"],),ami_owner_id=CANONICAL_OWNER)
+ 
+ def inspect_release(release):
+-    require(release.is_file() and not release.is_symlink() and 0<release.stat().st_size<=150*1024*1024,"Invalid archive")
++    require(release.is_file() and not release.is_symlink() and 0<release.stat().st_size<=400*1024*1024,"Invalid archive")
+     sha=g4.filehash(release)
+     require(release.name==sha+".tar.gz","Release filename mismatch")
+     with tarfile.open(release,"r:gz") as tar:
+--- a/scripts/validation/gate04_check.py
++++ b/scripts/validation/gate04_check.py
+@@ -121,7 +121,7 @@
+     require(g3.normalized(s3("get-bucket-policy")["Policy"])==g3.normalized(expected),"Release bucket policy differs")
+     h=s3("head-object","--key",artifact_key(c["release_sha256"]),"--checksum-mode","ENABLED")
+     wanted=base64.b64encode(bytes.fromhex(c["release_sha256"])).decode()
+-    require(h.get("ChecksumSHA256")==wanted and h.get("ServerSideEncryption")=="AES256" and h.get("VersionId") not in (None,"","null") and 0<h.get("ContentLength",0)<=150*1024*1024,"Release checksum/version/encryption differs")
++    require(h.get("ChecksumSHA256")==wanted and h.get("ServerSideEncryption")=="AES256" and h.get("VersionId") not in (None,"","null") and 0<h.get("ContentLength",0)<=400*1024*1024,"Release checksum/version/encryption differs")
+     print("[PASS] Separate release bucket controls and exact versioned object checksum")
+ 
+ def endpoint_policy(aws,c):
+--- a/infra/terraform/modules/runtime/bootstrap.py
++++ b/infra/terraform/modules/runtime/bootstrap.py
+@@ -35,7 +35,7 @@
+     with request("https://"+host+path,signed_headers(host,path,region,account,credentials(),datetime.now(timezone.utc))) as r,dest.open("wb") as f:
+         while chunk:=r.read(1024*1024):
+             count+=len(chunk)
+-            if count>150*1024*1024:raise RuntimeError("Release too large")
++            if count>400*1024*1024:raise RuntimeError("Release too large")
+             h.update(chunk);f.write(chunk)
+     if h.hexdigest()!=sha:raise RuntimeError("Release digest mismatch")
+ def extract(archive,dest):
+--- a/infra/terraform/modules/runtime/cloud-init.sh.tftpl
++++ b/infra/terraform/modules/runtime/cloud-init.sh.tftpl
+@@ -5,6 +5,8 @@
+ printf '%s' '${settings_b64}' | base64 -d >/etc/heph/settings.json
+ chmod 0644 /etc/heph/settings.json
+ id heph >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin/nologin heph
++install -d -m 0755 /var/lib/heph
++install -d -o heph -g heph -m 0700 /var/lib/heph/gate09
+ systemctl disable --now ssh.service ssh.socket >/dev/null 2>&1 || true
+ printf '%s' '${bootstrap_b64}' | base64 -d >/etc/heph/bootstrap.py
+ chmod 0600 /etc/heph/bootstrap.py
