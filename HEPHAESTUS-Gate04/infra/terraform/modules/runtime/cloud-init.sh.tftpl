@@ -1,0 +1,19 @@
+#!/bin/bash
+set -euo pipefail
+umask 022
+install -d -m 0755 /etc/heph /opt/heph /usr/local/bin
+printf '%s' '${settings_b64}' | base64 -d >/etc/heph/settings.json
+chmod 0644 /etc/heph/settings.json
+id heph >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin/nologin heph
+systemctl disable --now ssh.service ssh.socket >/dev/null 2>&1 || true
+printf '%s' '${bootstrap_b64}' | base64 -d >/etc/heph/bootstrap.py
+chmod 0600 /etc/heph/bootstrap.py
+/usr/bin/python3 /etc/heph/bootstrap.py
+cat >/usr/local/bin/heph <<'WRAPPER'
+#!/bin/sh
+set -eu
+export PYTHONPATH=/opt/heph/runtime/vendor:/opt/heph/runtime
+exec /usr/bin/python3 -B /opt/heph/runtime/heph.py "$@"
+WRAPPER
+chmod 0755 /usr/local/bin/heph
+touch /etc/heph/bootstrap-complete

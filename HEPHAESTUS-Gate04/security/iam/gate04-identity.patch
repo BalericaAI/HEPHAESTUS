@@ -1,0 +1,105 @@
+--- a/security/iam/gate03_policy.py
++++ b/security/iam/gate03_policy.py
+@@ -100,7 +100,7 @@
+ 
+ 
+ def compile_config(account, region, profile, reviewer, model_id=None,
+-                   test_role=None, test_expires=None):
++                   test_role=None, test_expires=None, artifact_sha256=None, inference_profile=None):
+     require(re.fullmatch(r"[0-9]{12}", account) and account != "000000000000", "Invalid sandbox account.")
+     require(re.fullmatch(r"[a-z]{2}-[a-z]+-[0-9]+", region) and not region.startswith("cn-"),
+             "Use a commercial AWS region.")
+@@ -112,6 +112,10 @@
+         expiry = datetime.strptime(test_expires, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+         require(expiry.year >= 2020, "Invalid test expiration.")
+     model = model_arn(account, region, model_id)
++    require(not (model_id and inference_profile), "Choose direct model OR profile.")
++    if artifact_sha256 or inference_profile:
++        from gate04_policy import add_runtime_permissions, profile_contract
++        profile_contract(account, region, inference_profile)
+     bucket = f"arn:aws:s3:::{bucket_name(account, region)}"
+     obj = lambda key: f"{bucket}/{key}"
+     same_region = {"StringEquals": {"aws:RequestedRegion": region}}
+@@ -134,6 +138,8 @@
+             if model:
+                 allows += [stmt("ApprovedModel", "Allow", INVOKE, model, same_region)]
+                 fences += [deny_outside("NoOtherModel", INVOKE, model)]
++            if artifact_sha256 or inference_profile:
++                add_runtime_permissions(account, region, artifact_sha256, inference_profile, allows, fences)
+             role_trust = doc([trust("EC2Only", {"Service": "ec2.amazonaws.com"})])
+         elif key in ("discovery", "planner", "verifier"):
+             reads = PLANNER_ACTIONS if key == "planner" else DISCOVERY_ACTIONS
+@@ -171,6 +177,8 @@
+         allowed_actions = sorted({a for s in allows for a in
+                                   (s["Action"] if isinstance(s["Action"], list) else [s["Action"]])})
+         regional = [a for a in allowed_actions if a != "sts:GetCallerIdentity"]
++        if key == "runtime" and inference_profile:
++            regional = [a for a in regional if a not in INVOKE]
+         fences += [
+             {"Sid": "DenyAllUnlistedActions", "Effect": "Deny", "NotAction": allowed_actions, "Resource": "*"},
+             stmt("DenyOutsideRegion", "Deny", regional, "*",
+@@ -182,6 +190,11 @@
+             # IAM managed policy limit excludes whitespace; compact representation is conservative.
+             limit = 6144 if kind == "boundary" else 10240 if kind == "grants" else 2048
+             require(len(json.dumps(pol[kind], separators=(",", ":"))) <= limit, f"{key} {kind} exceeds policy limit.")
+-    return {"schema_version": 1, "account": account, "region": region, "profile": profile,
++    result = {"schema_version": 1, "account": account, "region": region, "profile": profile,
+             "reviewer_role_arn": reviewer, "model_id": model_id,
+             "test_role_arn": test_role, "test_expires": test_expires, "policies": policies}
++    if artifact_sha256:
++        result["artifact_sha256"] = artifact_sha256
++    if inference_profile:
++        result["inference_profile"] = inference_profile
++    return result
+--- a/scripts/validation/gate03_check.py
++++ b/scripts/validation/gate03_check.py
+@@ -87,7 +87,8 @@
+             "Generated configuration does not match the selected account/region/operator profile.")
+     expected = p.compile_config(c["account"], c["region"], c["profile"],
+                                 c["reviewer_role_arn"], c["model_id"],
+-                                c["test_role_arn"], c["test_expires"])
++                                c["test_role_arn"], c["test_expires"],
++                                c.get("artifact_sha256"), c.get("inference_profile"))
+     require(c == expected, "Generated IAM contract differs from canonical policy source; stop.")
+     if not reviewer_mode:
+         require(BACKEND.read_text() == backend(aws), "Backend config mismatch; stop.")
+@@ -108,7 +109,8 @@
+     require(c["test_role_arn"] and role_matches(arn, c["test_role_arn"]),
+             "Seal must be performed by the authorized test/operator role with temporary trust configured.")
+     sealed = p.compile_config(c["account"], c["region"], c["profile"],
+-                              c["reviewer_role_arn"], c["model_id"])
++                              c["reviewer_role_arn"], c["model_id"],
++                              artifact_sha256=c.get("artifact_sha256"), inference_profile=c.get("inference_profile"))
+     # Only replace a canonical file previously verified by load_config.
+     with tempfile.NamedTemporaryFile(mode="w", dir=IDENTITY, prefix="gate03.generated.json.",
+                                      delete=False) as fh:
+@@ -208,6 +210,20 @@
+     row("runtime", "ssm:StartSession")
+     row("runtime", "ssm:GetParameter")
+     row("runtime", "s3:GetObject", obj(p.WORKLOAD_STATE))
++    if c.get("artifact_sha256"):
++        from gate04_policy import artifact_bucket, artifact_key
++        artifact = f"arn:aws:s3:::{artifact_bucket(account, region)}/{artifact_key(c['artifact_sha256'])}"
++        row("runtime", "s3:GetObject", artifact, True)
++        row("runtime", "s3:PutObject", artifact)
++        row("runtime", "s3:GetObject", artifact + ".other")
++    if c.get("inference_profile"):
++        from gate04_policy import profile_contract
++        profile, models, regions = profile_contract(account, region, c["inference_profile"])
++        row("runtime", "bedrock:InvokeModel", profile, True)
++        for fm in models:
++            row("runtime", "bedrock:InvokeModel", fm, True, region=fm.split(":")[3], profile=profile)
++            row("runtime", "bedrock:InvokeModel", fm, region=fm.split(":")[3])
++
+     if c["model_id"]:
+         row("runtime", "bedrock:InvokeModel", p.model_arn(account, region, c["model_id"]), True)
+         row("runtime", "bedrock:InvokeModel", p.model_arn(account, region, c["model_id"]),
+@@ -249,6 +265,8 @@
+         ctx = dict(context)
+         entries = [{"ContextKeyName": "aws:RequestedRegion",
+                     "ContextKeyValues": [ctx.get("region", aws.region)], "ContextKeyType": "string"}]
++        if "profile" in ctx:
++            entries += [{"ContextKeyName":"bedrock:InferenceProfileArn","ContextKeyValues":[ctx["profile"]],"ContextKeyType":"string"}]
+         if any(a.startswith("s3:") for a in actions):
+             entries += [{"ContextKeyName": "s3:ResourceAccount", "ContextKeyValues": [ctx.get("owner", aws.account)],
+                          "ContextKeyType": "string"}]

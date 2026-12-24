@@ -1,0 +1,6 @@
+{
+  "account": "REPLACE_WITH_APPROVED_ACCOUNT",
+  "region": "us-east-1",
+  "model": "REPLACE_WITH_APPROVED_MODEL_OR_PROFILE_ID",
+  "release_sha256": "REPLACE_WITH_REVIEWED_RELEASE_SHA256"
+}
