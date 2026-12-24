@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "instance_types": ["t3.micro", "t3.small", "t3.medium"],
+  "operating_system": "ubuntu-24.04",
+  "subnet_type": "private",
+  "public_ip": false,
+  "ebs_encrypted": true,
+  "ebs_volume_type": "gp3",
+  "ebs_min_gib": 20,
+  "ebs_max_gib": 50,
+  "imds_tokens": "required",
+  "monitoring": true,
+  "resource_count": 1,
+  "requires_approved_references": true
+}

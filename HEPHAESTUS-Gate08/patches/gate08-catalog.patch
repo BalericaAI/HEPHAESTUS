@@ -1,0 +1,115 @@
+--- a/heph.py
++++ b/heph.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""HEPHAESTUS Gate 07 CLI. Read-only discovery and typed reasoning; no plan or apply."""
++"""HEPHAESTUS Gate 08 CLI. Read-only reasoning and catalog rendering; no plan or apply."""
+ import argparse
+ import json
+ import sys
+@@ -11,18 +11,23 @@
+ 
+ def main():
+     parser=argparse.ArgumentParser(description=__doc__)
+-    parser.add_argument("command",choices=["identity","heartbeat","discover","reason"])
++    parser.add_argument("command",choices=["identity","heartbeat","discover","reason","catalog","render"])
+     parser.add_argument("--snapshot",action="store_true",help="Include normalized inventory (sensitive IDs)")
+-    parser.add_argument("--details",action="store_true",help="Show sensitive normalized IDs for reason")
++    parser.add_argument("--details",action="store_true",help="Show sensitive normalized IDs for reason or render")
+     args=parser.parse_args()
+-    if args.details and args.command!="reason":
+-        parser.error("--details is only valid with reason")
++    if args.details and args.command not in {"reason","render"}:
++        parser.error("--details is only valid with reason or render")
+     if args.snapshot and args.command!="discover":
+         parser.error("--snapshot is only valid with discover")
+     try:
++        if args.command=="catalog":
++            from core.catalog_flow import catalog_report
++            print(json.dumps(catalog_report()))
++            return 0
+         settings=load()
+-        if args.command=="reason":
++        if args.command in {"reason","render"}:
+             from core.reasoning_flow import run_reason
++            from core.catalog_flow import run_render
+             from core.reasoning_input import MAX_INPUT
+             def deadline(signum,frame):
+                 raise TimeoutError("reasoning deadline")
+@@ -31,7 +36,8 @@
+             try:
+                 # Explicit bounded stdin only; EOF required. No argv prompt or file path.
+                 raw=sys.stdin.buffer.read(MAX_INPUT+1)
+-                result,rc=run_reason(settings,raw,details=args.details)
++                runner=run_render if args.command=="render" else run_reason
++                result,rc=runner(settings,raw,details=args.details)
+                 print(json.dumps(result))
+                 return rc
+             finally:
+--- a/core/request_boundary.py
++++ b/core/request_boundary.py
+@@ -29,7 +29,7 @@
+         return self
+ 
+ class CatalogPin(Contract):
+-    """Synthetic pin until the actual reviewed catalog exists in Gate 08."""
++    """Operator-verified catalog pin; Gate 05 fixtures remain synthetic."""
+     revision: Commit
+     catalog_sha256: Digest
+     module_sha256: Digest
+@@ -94,7 +94,7 @@
+         design=proposal, parameters=request.parameters)
+ 
+ def select_module(desired: DesiredState, *, pin: CatalogPin) -> ModuleSelection:
+-    """Pure deterministic construction; no path/URL lookup or source verification."""
++    """Pure deterministic construction; Gate 08 verifies source before calling."""
+     desired = DesiredState.model_validate(desired)
+     pin = CatalogPin.model_validate(pin)
+     d = desired.design
+--- a/scripts/operations/build_gate06_release.py
++++ b/scripts/operations/build_gate06_release.py
+@@ -28,8 +28,8 @@
+ ]
+ LOCKS=["runtime/requirements.lock","runtime/gate05-requirements.lock"]
+ 
+-def build(target_file, *, gate="gate06", additional_files=()):
+-    if gate not in {"gate06","gate07"}:raise ValueError("unsupported release gate")
++def build(target_file, *, gate="gate06", additional_files=(), generated_files=None):
++    if gate not in {"gate06","gate07","gate08"}:raise ValueError("unsupported release gate")
+     with target_file.open("rb") as f:raw=f.read(16385)
+     if len(raw)>16384:raise ValueError("target too large")
+     t=parse_contract(ApprovedTarget,raw)
+@@ -45,6 +45,13 @@
+             dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dest)
+         config=stage/"config";config.mkdir()
+         (config/"gate06.target.json").write_bytes(canonical_bytes(t))
++        for name,data in (generated_files or {}).items():
++            relative=Path(name)
++            if relative.is_absolute() or ".." in relative.parts or relative.as_posix()!=name:
++                raise ValueError("unsafe generated release path")
++            dest=stage/relative
++            dest.parent.mkdir(parents=True,exist_ok=True)
++            with dest.open("xb") as f:f.write(data)
+         cmd=["uv","pip","install","--target",str(stage/"vendor"),"--python-platform","x86_64-manylinux2014",
+              "--python-version","3.12","--require-hashes","--only-binary",":all:",
+              "--index-url","https://pypi.org/simple"]
+--- a/scripts/operations/rotate_gate06_release.py
++++ b/scripts/operations/rotate_gate06_release.py
+@@ -58,7 +58,7 @@
+             require(new["policies"][name]["trust"]==old["policies"][name]["trust"],"Runtime trust changed")
+     return new
+ 
+-def main(*, work=WORK):
++def main(*, work=WORK, inspector=inspect_release):
+     ap=argparse.ArgumentParser(description=__doc__)
+     sub=ap.add_subparsers(dest="action",required=True)
+     sub.add_parser("prepare-target")
+@@ -82,7 +82,7 @@
+             g4.rewrite(g4.CFG,old,g3.text(c|{"launch":False}))
+             print("LAUNCH_DISABLED_LOCALLY: review plan for exactly one runtime destruction")
+         else:
+-            sha,t=inspect_release(args.release_file)
++            sha,t=inspector(args.release_file)
+             require(t==expected,"Embedded target differs from independently verified foundation")
+             require(sha!=c["release_sha256"],"New release digest required")
+             newc=c|{"release_sha256":sha}

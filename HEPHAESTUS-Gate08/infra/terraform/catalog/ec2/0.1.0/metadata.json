@@ -1,0 +1,10 @@
+{
+  "schema_version": "1.0",
+  "module_id": "aws.ec2.private",
+  "version": "0.1.0",
+  "resource_type": "ec2",
+  "environment": "dev",
+  "terraform_version": "1.14.8",
+  "provider_source": "hashicorp/aws",
+  "provider_version": "6.66.0"
+}
