@@ -1,0 +1,182 @@
+{
+  "server": {
+    "http": {
+      "addr": "127.0.0.1:18081",
+      "read_timeout": "30s",
+      "write_timeout": "10m"
+    },
+    "grpc": {
+      "enabled": false
+    },
+    "unix_socket": {
+      "enabled": true,
+      "path": "/var/lib/heph/gate11/guard/control.sock",
+      "permissions": "0600"
+    },
+    "tls": {
+      "enabled": false
+    }
+  },
+  "auth": {
+    "type": "api_key",
+    "api_key": {
+      "keys_file": "/var/lib/heph/gate11/guard/keys.json",
+      "header_name": "X-API-Key"
+    }
+  },
+  "logging": {
+    "level": "info",
+    "format": "json",
+    "output": "stdout"
+  },
+  "audit": {
+    "enabled": true,
+    "output": "/var/lib/heph/gate11/guard/audit.jsonl",
+    "storage": {
+      "enabled": false
+    },
+    "rotation": {
+      "max_size_mb": 100,
+      "max_backups": 1,
+      "max_age_days": 1
+    }
+  },
+  "sessions": {
+    "base_dir": "/var/lib/heph/gate11/guard/sessions",
+    "max_sessions": 4,
+    "default_timeout": "12m",
+    "default_idle_timeout": "10m"
+  },
+  "security": {
+    "mode": "landlock-only",
+    "strict": true,
+    "minimum_mode": "landlock-only",
+    "warn_degraded": true
+  },
+  "landlock": {
+    "enabled": true,
+    "allow_execute": [
+      "/usr/bin/python3",
+      "/usr/bin/python3.12",
+      "/opt/heph/runtime/bin/terraform",
+      "/var/lib/heph/gate09"
+    ],
+    "allow_read": [
+      "/opt/heph/runtime",
+      "/usr",
+      "/lib",
+      "/lib64",
+      "/bin",
+      "/etc/ssl",
+      "/etc/ca-certificates",
+      "/proc/self",
+      "/proc/thread-self",
+      "/sys/devices/system/cpu",
+      "/etc/heph/settings.json",
+      "/etc/resolv.conf",
+      "/etc/hosts",
+      "/etc/nsswitch.conf",
+      "/etc/passwd",
+      "/etc/group",
+      "/etc/localtime",
+      "/etc/ld.so.cache",
+      "/etc/gai.conf",
+      "/etc/services",
+      "/etc/protocols",
+      "/dev/urandom",
+      "/dev/random",
+      "/proc/cpuinfo",
+      "/proc/meminfo",
+      "/proc/sys/kernel/random/boot_id"
+    ],
+    "allow_write": [
+      "/var/lib/heph/gate09",
+      "/var/lib/heph/gate10",
+      "/var/lib/heph/gate11/probe-work",
+      "/var/lib/heph/gate11/workspace",
+      "/dev/null"
+    ],
+    "deny_paths": [
+      "/var/lib/heph/gate11/guard",
+      "/var/lib/heph/gate11/forbidden",
+      "/etc/heph/agentsh",
+      "/var/log/heph/gate11"
+    ],
+    "network": {
+      "allow_connect_tcp": true,
+      "allow_bind_tcp": false
+    }
+  },
+  "capabilities": {
+    "allow": []
+  },
+  "sandbox": {
+    "enabled": true,
+    "allow_degraded": false,
+    "fuse": {
+      "enabled": false
+    },
+    "network": {
+      "enabled": false,
+      "ebpf": {
+        "enabled": false,
+        "required": false
+      }
+    },
+    "cgroups": {
+      "enabled": false
+    },
+    "unix_sockets": {
+      "enabled": true,
+      "wrapper_bin": "/opt/heph/runtime/bin/agentsh-unixwrap"
+    },
+    "seccomp": {
+      "enabled": true,
+      "mode": "enforce",
+      "unix_socket": {
+        "enabled": true,
+        "action": "enforce"
+      },
+      "execve": {
+        "enabled": true,
+        "on_truncated": "deny",
+        "internal_bypass": []
+      },
+      "file_monitor": {
+        "enabled": true,
+        "enforce_without_fuse": true,
+        "intercept_metadata": false,
+        "write_only_opens": false,
+        "block_io_uring": true,
+        "allow_racy_mutations": false
+      }
+    },
+    "ptrace": {
+      "enabled": false
+    },
+    "wrap_env_policy": {
+      "enabled": true
+    }
+  },
+  "policies": {
+    "dir": "/opt/heph/runtime/security/agentsh/policies",
+    "default": "heph-gate11",
+    "allowed": [
+      "heph-gate11"
+    ],
+    "reload_interval": "0s",
+    "detect_project_root": false
+  },
+  "approvals": {
+    "enabled": false
+  },
+  "proxy": {
+    "mode": "disabled"
+  },
+  "dlp": {
+    "mode": "disabled"
+  },
+  "llm_storage": {
+    "store_bodies": false
+  }
+}

@@ -1,0 +1,43 @@
+[Unit]
+Description=HEPHAESTUS Gate 12 Pipelock (local proxy and evaluation plane)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=heph-pipe
+Group=heph-pipe
+WorkingDirectory=/var/lib/heph/pipelock
+Environment=HOME=/var/lib/heph/pipelock
+Environment=PIPELOCK_HOME=/var/lib/heph/pipelock
+Environment=PATH=/usr/bin:/bin
+UnsetEnvironment=AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy NO_PROXY no_proxy
+ExecStartPre=/opt/heph/runtime/bin/pipelock check --config /etc/heph/pipelock/config.json
+ExecStart=/opt/heph/runtime/bin/pipelock run --config /etc/heph/pipelock/config.json
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/var/lib/heph/pipelock
+InaccessiblePaths=/var/lib/heph/gate09 /var/lib/heph/gate10 /var/lib/heph/gate11 /var/log/heph/gate11 /etc/heph/pipelock-scan-token
+# Defense in depth; actual cgroup-BPF availability must be verified on target.
+IPAddressDeny=169.254.169.254/32
+IPAddressDeny=fd00:ec2::254/128
+UMask=0077
+StandardOutput=journal
+StandardError=journal
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+
+[Install]
+WantedBy=multi-user.target

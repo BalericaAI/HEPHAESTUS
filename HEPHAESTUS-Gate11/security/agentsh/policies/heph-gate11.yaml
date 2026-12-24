@@ -1,0 +1,281 @@
+{
+  "version": 1,
+  "name": "heph-gate11",
+  "description": "Plan-only execution boundary. No apply or policy approvals.",
+  "file_rules": [
+    {
+      "name": "deny-control-and-secrets",
+      "paths": [
+        "/var/lib/heph/gate11/guard",
+        "/var/lib/heph/gate11/guard/**",
+        "/var/lib/heph/gate11/forbidden",
+        "/var/lib/heph/gate11/forbidden/**",
+        "/etc/heph/agentsh",
+        "/etc/heph/agentsh/**",
+        "/home/heph/.aws",
+        "/home/heph/.aws/**",
+        "/home/heph/.ssh",
+        "/home/heph/.ssh/**",
+        "/root",
+        "/root/**",
+        "/var/log/heph/gate11",
+        "/var/log/heph/gate11/**",
+        "/proc/*/environ",
+        "/proc/*/mem",
+        "/proc/*/fd/**",
+        "/proc/*/cmdline",
+        "/proc/*/root/**",
+        "/proc/*/cwd/**"
+      ],
+      "operations": [
+        "*"
+      ],
+      "decision": "deny"
+    },
+    {
+      "name": "allow-runtime-state",
+      "paths": [
+        "/var/lib/heph/gate09",
+        "/var/lib/heph/gate09/**",
+        "/var/lib/heph/gate10",
+        "/var/lib/heph/gate10/**",
+        "/var/lib/heph/gate11/probe-work",
+        "/var/lib/heph/gate11/probe-work/**",
+        "/var/lib/heph/gate11/workspace",
+        "/var/lib/heph/gate11/workspace/**"
+      ],
+      "operations": [
+        "*"
+      ],
+      "decision": "allow"
+    },
+    {
+      "name": "allow-null",
+      "paths": [
+        "/dev/null"
+      ],
+      "operations": [
+        "*"
+      ],
+      "decision": "allow"
+    },
+    {
+      "name": "allow-reviewed-runtime-read",
+      "paths": [
+        "/opt/heph/runtime",
+        "/opt/heph/runtime/**",
+        "/usr",
+        "/usr/**",
+        "/lib",
+        "/lib/**",
+        "/lib64",
+        "/lib64/**",
+        "/bin",
+        "/bin/**",
+        "/etc/ssl",
+        "/etc/ssl/**",
+        "/etc/ca-certificates",
+        "/etc/ca-certificates/**",
+        "/proc/self",
+        "/proc/self/**",
+        "/proc/thread-self",
+        "/proc/thread-self/**",
+        "/sys/devices/system/cpu",
+        "/sys/devices/system/cpu/**",
+        "/etc/heph/settings.json",
+        "/etc/resolv.conf",
+        "/etc/hosts",
+        "/etc/nsswitch.conf",
+        "/etc/passwd",
+        "/etc/group",
+        "/etc/localtime",
+        "/etc/ld.so.cache",
+        "/etc/ld.so.preload",
+        "/etc/gai.conf",
+        "/etc/services",
+        "/etc/protocols",
+        "/dev/urandom",
+        "/dev/random",
+        "/proc/cpuinfo",
+        "/proc/meminfo",
+        "/proc/sys/kernel/random/boot_id"
+      ],
+      "operations": [
+        "read",
+        "open",
+        "stat",
+        "list",
+        "readlink",
+        "access"
+      ],
+      "decision": "allow"
+    },
+    {
+      "name": "deny-other-files",
+      "paths": [
+        "**"
+      ],
+      "operations": [
+        "*"
+      ],
+      "decision": "deny"
+    }
+  ],
+  "command_rules": [
+    {
+      "name": "allow-terraform-fixed",
+      "commands": [
+        "/opt/heph/runtime/bin/terraform"
+      ],
+      "args_patterns": [
+        "^version -json$",
+        "^init -input=false -lockfile=readonly -no-color$",
+        "^validate -json$",
+        "^plan -input=false -no-color -detailed-exitcode -lock-timeout=10s -out=review[.]tfplan$",
+        "^show -json review[.]tfplan$"
+      ],
+      "decision": "allow"
+    },
+    {
+      "name": "allow-pinned-provider",
+      "commands": [
+        "/var/lib/heph/gate09/work-*/.terraform/providers/registry.terraform.io/hashicorp/aws/6.66.0/linux_amd64/terraform-provider-aws_v6.66.0_x5"
+      ],
+      "args_patterns": [
+        "^$"
+      ],
+      "decision": "allow"
+    },
+    {
+      "name": "allow-probe-child",
+      "commands": [
+        "/usr/bin/python3",
+        "/usr/bin/python3.12"
+      ],
+      "args_patterns": [
+        "^-I -B /opt/heph/runtime/security/agentsh/entry.py probe-child$"
+      ],
+      "decision": "allow"
+    },
+    {
+      "name": "deny-other-exec",
+      "commands": [
+        "*"
+      ],
+      "decision": "deny"
+    }
+  ],
+  "unix_socket_rules": [
+    {
+      "name": "deny-guard-sockets",
+      "paths": [
+        "/var/lib/heph/gate11/guard",
+        "/var/lib/heph/gate11/guard/**",
+        "/run",
+        "/run/**",
+        "/var/run",
+        "/var/run/**"
+      ],
+      "operations": [
+        "connect",
+        "bind",
+        "listen",
+        "sendto"
+      ],
+      "decision": "deny"
+    },
+    {
+      "name": "allow-provider-rpc",
+      "paths": [
+        "/var/lib/heph/gate09/work-*/tmp/**"
+      ],
+      "operations": [
+        "connect",
+        "bind",
+        "listen",
+        "sendto"
+      ],
+      "decision": "allow"
+    },
+    {
+      "name": "deny-other-unix",
+      "paths": [
+        "**",
+        "@*"
+      ],
+      "operations": [
+        "connect",
+        "bind",
+        "listen",
+        "sendto"
+      ],
+      "decision": "deny"
+    }
+  ],
+  "network_rules": [
+    {
+      "name": "deny-local-control-tcp",
+      "cidrs": [
+        "127.0.0.0/8",
+        "::1/128"
+      ],
+      "ports": [
+        18081
+      ],
+      "decision": "deny"
+    },
+    {
+      "name": "allow-imdsv2",
+      "cidrs": [
+        "169.254.169.254/32"
+      ],
+      "ports": [
+        80
+      ],
+      "decision": "allow"
+    },
+    {
+      "name": "allow-aws-https",
+      "domains": [
+        "sts.*.amazonaws.com",
+        "ec2.*.amazonaws.com",
+        "bedrock-runtime.*.amazonaws.com",
+        "s3.*.amazonaws.com",
+        "*.s3.*.amazonaws.com"
+      ],
+      "ports": [
+        443
+      ],
+      "decision": "allow"
+    }
+  ],
+  "env_policy": {
+    "allow": [
+      "PATH",
+      "HOME",
+      "LANG",
+      "LC_ALL",
+      "TMPDIR",
+      "HEPH_GUARD_RUN"
+    ],
+    "deny": [
+      "AGENTSH_API_KEY",
+      "AWS_*",
+      "LD_*",
+      "PYTHON*",
+      "*PROXY*",
+      "TF_*"
+    ],
+    "max_bytes": 4096,
+    "max_keys": 16
+  },
+  "audit": {
+    "log_allowed": true,
+    "log_denied": true,
+    "log_approved": true,
+    "include_stdout": false,
+    "include_stderr": false,
+    "include_file_content": false,
+    "retention_days": 7
+  }
+}
