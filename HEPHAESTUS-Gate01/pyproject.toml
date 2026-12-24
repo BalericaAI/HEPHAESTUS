@@ -1,0 +1,6 @@
+[project]
+name = "hephaestus"
+version = "0.1.0"
+description = "Governed autonomous infrastructure management"
+requires-python = ">=3.11"
+dependencies = []

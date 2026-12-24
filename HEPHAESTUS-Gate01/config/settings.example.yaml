@@ -1,0 +1,13 @@
+environment: dev
+mode: plan-only
+aws:
+  expected_account_id: '000000000000'
+  region: us-east-1
+  profile: heph-dev
+bedrock:
+  model_id: null # select and approve before Gate 04
+network:
+  management_vpc: 10.40.0.0/16
+  management_subnet: 10.40.10.0/24
+  workload_vpc: 10.50.0.0/16
+  workload_subnets: [10.50.10.0/24, 10.50.20.0/24]

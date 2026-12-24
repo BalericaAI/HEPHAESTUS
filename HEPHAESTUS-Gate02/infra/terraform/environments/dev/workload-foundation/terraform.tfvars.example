@@ -1,0 +1,5 @@
+expected_account_id = "REPLACE_WITH_APPROVED_ACCOUNT"
+region              = "us-east-1"
+aws_profile         = "heph-dev"
+az_a_id             = "REPLACE_WITH_APPROVED_AZ_ID"
+az_b_id             = "REPLACE_WITH_SECOND_APPROVED_AZ_ID"

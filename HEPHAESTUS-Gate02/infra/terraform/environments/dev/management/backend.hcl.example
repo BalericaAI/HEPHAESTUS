@@ -1,0 +1,5 @@
+bucket              = "heph-dev-tfstate-REPLACE_ACCOUNT-REPLACE_REGION"
+key                 = "dev/management/terraform.tfstate"
+region              = "us-east-1"
+profile             = "heph-dev"
+allowed_account_ids = ["REPLACE_WITH_APPROVED_ACCOUNT"]

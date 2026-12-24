@@ -1,0 +1,3 @@
+expected_account_id = "REPLACE_WITH_APPROVED_ACCOUNT"
+region              = "us-east-1"
+aws_profile         = "heph-dev"
