@@ -1,0 +1,327 @@
+--- a/agents/validation_agent.py
++++ b/agents/validation_agent.py
+@@ -20,6 +20,7 @@
+ from core.planner_session import backend,open_planner,read_empty_state,assert_no_lock,STATE_KEY
+ from core import planner_toolchain as tf
+ from core.plan_validation import validate_plan,decode
++from core.policy_gate import evaluate as evaluate_policy
+ 
+ STORE=Path("/var/lib/heph/gate09")
+ MAX_PLAN=16*1024*1024
+@@ -149,13 +150,19 @@
+                     config_sha256=bound.config_sha256,plan_sha256=plan_sha,summary_sha256=digest(summary),
+                     terraform_version="1.14.8",provider_version="6.66.0",backend_key=STATE_KEY,
+                     artifact_key=f"plans/{plan_id}/{plan_sha}.tfplan")
++                # Same exact binary and raw JSON; independent local rules must pass before publication.
++                policy=evaluate_policy(raw_json,artifact,bound.selection,settings.release_sha256,work/"tmp")
++                if tf.file_sha(plan,MAX_PLAN)!=plan_sha:raise ContractRejected("PLAN_CHANGED")
++                assert_no_lock(s3,settings)
++                if read_empty_state(s3,settings)!=state_after:raise ContractRejected("STATE_CHANGED")
++                assert_design(request,inventory,desired.design,target=target,now=now())
+                 fp=hashlib.sha256(json.dumps(asdict(state_after),sort_keys=True,separators=(",",":")).encode()).hexdigest()
+                 receipt=PlannerReceipt(schema_version="1.0",request_id=request.request_id,trace_id=request.trace_id,
+                     scope=request.scope,plan_id=plan_id,created_at=stamp(instant),
+                     catalog_revision=bound.selection.catalog_revision,release_sha256=settings.release_sha256,
+                     provider_zip_sha256=tf.PROVIDER_SHA,unbound_config_sha256=rendered.config_sha256,
+                     bound_config_sha256=bound.config_sha256,artifact_sha256=digest(artifact),
+-                    empty_state_identity_sha256=fp,state_unchanged=True,integrity="LOCAL_UNVERIFIED",deployment_authorized=False)
++                    empty_state_identity_sha256=fp,policy=policy,state_unchanged=True,integrity="LOCAL_UNVERIFIED",deployment_authorized=False)
+                 publish(store,plan_id,raw,summary,artifact,receipt,bound)
+                 return Result(artifact,summary,receipt)
+             finally:env.clear();credentials.clear()
+--- a/schemas/planner.py
++++ b/schemas/planner.py
+@@ -1,5 +1,7 @@
+ """Gate 09 local receipt; not approval, signature or independent evidence."""
+ from typing import Literal
++from pydantic import model_validator
++from schemas.policy import PolicyReceipt
+ from schemas.common import Correlated,Digest,PlanId,Timestamp,Commit
+ 
+ class PlannerReceipt(Correlated):
+@@ -15,3 +17,9 @@
+     state_unchanged: Literal[True]
+     integrity: Literal["LOCAL_UNVERIFIED"]
+     deployment_authorized: Literal[False]
++    policy: PolicyReceipt
++    @model_validator(mode="after")
++    def policy_binding(self):
++        if (self.policy.plan_id,self.policy.config_sha256,self.policy.release_sha256)!=(self.plan_id,self.bound_config_sha256,self.release_sha256):
++            raise ValueError("policy binding mismatch")
++        return self
+--- a/core/executive_review.py
++++ b/core/executive_review.py
+@@ -11,6 +11,7 @@
+ from core.planner_session import open_planner,assert_no_lock,read_empty_state
+ from core.planner_toolchain import PROVIDER_SHA
+ from core.request_boundary import assert_inventory
++from core.policy_gate import verify_receipt as verify_policy_receipt
+ 
+ def read_private(path,limit):
+     fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+@@ -46,6 +47,7 @@
+             raise ContractRejected("REVIEW_METADATA_CHANGED")
+     if hashlib.sha256(read_private(directory/planname,MAX_PLAN)).hexdigest()!=a.plan_sha256:
+         raise ContractRejected("REVIEW_PLAN_CHANGED")
++    verify_policy_receipt(receipt.policy,a,bound.selection,settings.release_sha256)
+     creds,s3=open_planner(settings)
+     try:
+         assert_no_lock(s3,settings)
+--- a/schemas/executive.py
++++ b/schemas/executive.py
+@@ -57,4 +57,7 @@
+                     w.plan.plan_id,w.scope,w.request_id,w.trace_id,w.plan.created_at,digest(w.plan),
+                     w.config_sha256,w.plan.source_commit,self.release_sha256):
+                     raise ValueError("receipt binding")
++                p=r.policy
++                if (p.plan_sha256,p.selection_sha256)!=(w.plan.plan_sha256,digest(w.module_selection)):
++                    raise ValueError("policy binding")
+         return self
+--- a/schemas/workflow_state.py
++++ b/schemas/workflow_state.py
+@@ -13,7 +13,7 @@
+                 "DESIGN_PROPOSED", "MODULE_SELECTED", "CONFIG_GENERATED",
+                 "PLAN_VALIDATED", "AWAITING_APPROVAL", "REJECTED", "FAILED"]
+ Failure = Literal["DISCOVERY_INCOMPLETE", "INVALID_INTENT", "UNSAFE_DESIGN",
+-                  "INVALID_CONFIG", "INVALID_PLAN", "STALE_INVENTORY", "INTERNAL"]
++                  "INVALID_CONFIG", "INVALID_PLAN", "STALE_INVENTORY", "INTERNAL", "POLICY_DENIED", "POLICY_ENGINE_FAILURE"]
+ 
+ class WorkflowState(Correlated):
+     updated_at: Timestamp
+--- a/core/executive.py
++++ b/core/executive.py
+@@ -15,6 +15,7 @@
+ from core.planner_toolchain import verify_toolchain
+ from core.workflow_store import STORE,open_store,RecoveryRequired
+ from core.executive_review import verify_saved
++from core.policy_gate import PolicyDenied,PolicyEngineError
+ from agents.discovery_agent import load_target
+ from agents.intent_agent import interpret
+ from agents.architecture_agent import propose
+@@ -132,7 +133,10 @@
+                              {"discovery":"DISCOVERY_INCOMPLETE","architecture":"UNSAFE_DESIGN",
+                               "select":"INVALID_CONFIG","generate":"INVALID_CONFIG",
+                               "plan":"INVALID_PLAN","review":"INVALID_PLAN"}.get(node,"INTERNAL"))
+-                    out=evolve(e,workflow=transition(s,e.workflow,"REJECTED",failure_code=failure))
++                    status="REJECTED"
++                    if isinstance(exc,PolicyDenied):failure="POLICY_DENIED"
++                    if isinstance(exc,PolicyEngineError):failure="POLICY_ENGINE_FAILURE";status="FAILED"
++                    out=evolve(e,workflow=transition(s,e.workflow,status,failure_code=failure))
+             except (BotoCoreError,ClientError,OSError,TimeoutError,ValueError,KeyError,AttributeError,TypeError):
+                 if e.workflow is None:out=evolve(e,input_text=None,pre_intent_stop="FAILED")
+                 else:out=evolve(e,workflow=transition(s,e.workflow,"FAILED",failure_code="INTERNAL"))
+@@ -179,7 +183,10 @@
+         if w.plan:
+             result.update(plan_id=w.plan.plan_id,plan_sha256=w.plan.plan_sha256,
+                           config_sha256=w.config_sha256,receipt_sha256=digest(e.receipt),
+-                          counts=w.summary.counts.model_dump(mode="json"))
++                          counts=w.summary.counts.model_dump(mode="json"),
++                          policy_decision=e.receipt.policy.decision,policy_receipt_sha256=digest(e.receipt.policy),
++                          policy_bundle_sha256=e.receipt.policy.policy_bundle_sha256,
++                          checkov_passed=list(e.receipt.policy.checkov_passed),opa_allow=e.receipt.policy.opa_allow)
+     rc=0 if phase in {"PLAN_VALIDATED","AWAITING_APPROVAL"} and not uncertain else 2
+     return result,rc
+ 
+--- a/core/planning_flow.py
++++ b/core/planning_flow.py
+@@ -44,6 +44,8 @@
+             unbound_config_sha256=p.unbound_config_sha256,config_sha256=a.config_sha256,
+             plan_sha256=a.plan_sha256,summary_sha256=a.summary_sha256,artifact_sha256=digest(a),
+             receipt_sha256=digest(p),state_unchanged=p.state_unchanged,
++            policy_decision=p.policy.decision,policy_receipt_sha256=digest(p.policy),
++            policy_bundle_sha256=p.policy.policy_bundle_sha256,checkov_passed=list(p.policy.checkov_passed),opa_allow=p.policy.opa_allow,
+             artifact_key=a.artifact_key,counts=s.counts.model_dump(mode="json"),
+             changes=[x.model_dump(mode="json") for x in s.changes],integrity=p.integrity)
+         return r,0
+--- a/security/agentsh/entry.py
++++ b/security/agentsh/entry.py
+@@ -100,6 +100,12 @@
+         print(json.dumps({"status":"GATE13_WRAPPED_PROBE_PASS","pipelock":report,
+                           "agent":checks,"descendant":json.loads(child.stdout)}))
+         return 0
++    if args[1:]==["gate14-check"]:
++        from security.gate14.selftest import run as policy_selftest
++        from core.policy_gate import PolicyEngineError
++        try:print(json.dumps(policy_selftest(B/"probe-work")));return 0
++        except PolicyEngineError:
++            print("GATE14_BLOCKED: policy challenge",file=sys.stderr);return 2
+     if args[1:]==["gate12-check"]:
+         print(json.dumps(report));return 0
+     print("PIPELOCK_PREFLIGHT "+json.dumps(report,separators=(",",":")),file=sys.stderr,flush=True)
+--- a/security/agentsh/launch.py
++++ b/security/agentsh/launch.py
+@@ -34,7 +34,7 @@
+ PIN={A:"5a0670659c0ce2c73efcc5727e92c1961b21306f97603e880a949820aeec3db8",
+      W:"2bf6422ea11a73abb67ac9144fb0aadc6d6b71990e82b4bf4475e6d1b4fe003f"}
+ BASE=["/usr/bin/python3","-I","-B",str(E)]
+-SIMPLE={"identity","heartbeat","discover","reason","catalog","render","plan","workflow-start","gate12-check","gate13-check"}
++SIMPLE={"identity","heartbeat","discover","reason","catalog","render","plan","workflow-start","gate12-check","gate13-check","gate14-check"}
+ THREAD={"workflow-status","workflow-resume"}
+ MAX_AUDIT=32*1024*1024
+ PROBE_KEYS={"uid_unprivileged","positive_file_io","terraform_version_allowed","forbidden_read_denied",
+--- a/security/gate13/operator.py
++++ b/security/gate13/operator.py
+@@ -5,7 +5,7 @@
+ import subprocess
+ import sys
+ R="/opt/heph/runtime"
+-SIMPLE={"identity","heartbeat","discover","reason","catalog","render","plan","workflow-start","gate11-check","gate12-check","gate13-check"}
++SIMPLE={"identity","heartbeat","discover","reason","catalog","render","plan","workflow-start","gate11-check","gate12-check","gate13-check","gate14-check"}
+ THREAD={"workflow-status","workflow-resume"}
+ def valid(a):
+     return (len(a)==1 and a[0] in SIMPLE or len(a)==3 and a[0] in THREAD and a[1]=="--thread" and re.fullmatch(r"wf-[a-f0-9]{32}",a[2]) is not None)
+--- a/security/gate13/enforcement.py
++++ b/security/gate13/enforcement.py
+@@ -171,7 +171,7 @@
+         request=read_input(argv[0])
+         if guard.poll() is not None or not pidfd_alive(fd):raise EnforcementError("BOUNDARY_LOST")
+         fw.verify()
+-        with stage(gid,argv[0] not in ("catalog","workflow-status")):
++        with stage(gid,argv[0] not in ("catalog","workflow-status","gate14-check")):
+             rc=watch([*wrap,*base,"heph",*argv],env=env,child=child,guard=guard,proxy_fd=fd,
+                      reportdir=reportdir,request=request)
+         # Forward only bounded protected output from the trusted entry.
+--- a/security/agentsh/server.yaml
++++ b/security/agentsh/server.yaml
+@@ -59,7 +59,8 @@
+       "/usr/bin/python3",
+       "/usr/bin/python3.12",
+       "/opt/heph/runtime/bin/terraform",
+-      "/var/lib/heph/gate09"
++      "/var/lib/heph/gate09",
++      "/opt/heph/runtime/bin/opa"
+     ],
+     "allow_read": [
+       "/opt/heph/runtime",
+--- a/security/agentsh/policies/heph-gate11.yaml
++++ b/security/agentsh/policies/heph-gate11.yaml
+@@ -167,6 +167,27 @@
+       "decision": "allow"
+     },
+     {
++      "name": "allow-gate14-checkov-fixed",
++      "commands": [
++        "/usr/bin/python3",
++        "/usr/bin/python3.12"
++      ],
++      "args_patterns": [
++        "^-I -B /opt/heph/runtime/security/gate14/checkov_entry[.]py$"
++      ],
++      "decision": "allow"
++    },
++    {
++      "name": "allow-gate14-opa-fixed",
++      "commands": [
++        "/opt/heph/runtime/bin/opa"
++      ],
++      "args_patterns": [
++        "^eval --strict --strict-builtin-errors --format=json --data /opt/heph/runtime/security/gate14/policy[.]rego --input gate14-input[.]json data[.]heph[.]gate14[.]decision$"
++      ],
++      "decision": "allow"
++    },
++    {
+       "name": "deny-other-exec",
+       "commands": [
+         "*"
+--- a/scripts/operations/build_gate06_release.py
++++ b/scripts/operations/build_gate06_release.py
+@@ -29,7 +29,7 @@
+ LOCKS=["runtime/requirements.lock","runtime/gate05-requirements.lock"]
+ 
+ def build(target_file, *, gate="gate06", additional_files=(), generated_files=None):
+-    if gate not in {"gate06","gate07","gate08","gate09","gate10","gate11","gate12","gate13"}:raise ValueError("unsupported release gate")
++    if gate not in {"gate06","gate07","gate08","gate09","gate10","gate11","gate12","gate13","gate14"}:raise ValueError("unsupported release gate")
+     with target_file.open("rb") as f:raw=f.read(16385)
+     if len(raw)>16384:raise ValueError("target too large")
+     t=parse_contract(ApprovedTarget,raw)
+@@ -55,8 +55,13 @@
+         cmd=["uv","pip","install","--target",str(stage/"vendor"),"--python-platform","x86_64-manylinux2014",
+              "--python-version","3.12","--require-hashes","--only-binary",":all:",
+              "--index-url","https://pypi.org/simple"]
+-        for lock in LOCKS+ (["runtime/gate10-requirements.lock"] if gate in {"gate10","gate11","gate12","gate13"} else []):cmd.extend(["-r",str(ROOT/lock)])
++        for lock in LOCKS+ (["runtime/gate10-requirements.lock"] if gate in {"gate10","gate11","gate12","gate13","gate14"} else []):cmd.extend(["-r",str(ROOT/lock)])
+         subprocess.run(cmd,check=True)
++        if gate=="gate14":
++            subprocess.run(["uv","pip","install","--target",str(stage/"policy-vendor"),
++                "--python-platform","x86_64-manylinux2014","--python-version","3.12","--require-hashes",
++                "--only-binary",":all:","--index-url","https://pypi.org/simple","-r",
++                str(ROOT/"runtime/gate14-checkov.lock")],check=True)
+         zipped=tmp/"terraform.zip"
+         with urllib.request.urlopen(URL,timeout=60) as resp,zipped.open("wb") as out:shutil.copyfileobj(resp,out)
+         if digest(zipped)!=SHA:raise ValueError("Terraform archive checksum mismatch")
+@@ -65,7 +70,7 @@
+             with z.open("terraform") as source:shutil.copyfileobj(source,f)
+         (stage/"bin/terraform").chmod(0o755)
+         archive=tmp/"release.tar.gz"
+-        if gate in {"gate10","gate11","gate12","gate13"} and sum(p.stat().st_size for p in stage.rglob("*") if p.is_file() and "__pycache__" not in p.parts)>512*1024*1024:
++        if gate in {"gate10","gate11","gate12","gate13","gate14"} and sum(p.stat().st_size for p in stage.rglob("*") if p.is_file() and "__pycache__" not in p.parts)>(1024 if gate=="gate14" else 512)*1024*1024:
+             raise ValueError("expanded archive too large")
+         with tarfile.open(archive,"w:gz") as tar:
+             for p in sorted(stage.rglob("*")):
+@@ -73,7 +78,7 @@
+                 if "__pycache__" in p.parts:continue
+                 tar.add(p,arcname=p.relative_to(stage),recursive=False)
+         sha=digest(archive);dest=base/(sha+".tar.gz")
+-        if archive.stat().st_size>(400 if gate in {"gate09","gate10","gate11","gate12","gate13"} else 150)*1024*1024:raise ValueError("archive too large")
++        if archive.stat().st_size>(400 if gate in {"gate09","gate10","gate11","gate12","gate13","gate14"} else 150)*1024*1024:raise ValueError("archive too large")
+         with dest.open("xb") as f,archive.open("rb") as source:shutil.copyfileobj(source,f)
+         dest.chmod(0o600)
+         print("RELEASE_SHA256="+sha);print("RELEASE_FILE="+str(dest))
+--- a/infra/terraform/modules/runtime/bootstrap.py
++++ b/infra/terraform/modules/runtime/bootstrap.py
+@@ -45,9 +45,9 @@
+             p=Path(x.name)
+             if p.is_absolute() or ".." in p.parts or x.name in seen or not (x.isfile() or x.isdir()):raise RuntimeError("Unsafe archive member")
+             seen.add(x.name);total+=x.size
+-            if total>512*1024*1024:raise RuntimeError("Expanded archive too large")
++            if total>1024*1024*1024:raise RuntimeError("Expanded archive too large")
+         t.extractall(dest,filter="data")
+-    for p in dest.rglob("*"):p.chmod(0o755 if p.is_dir() or p.relative_to(dest).as_posix() in {"bin/terraform","bin/agentsh","bin/agentsh-unixwrap","bin/pipelock"} else 0o644)
++    for p in dest.rglob("*"):p.chmod(0o755 if p.is_dir() or p.relative_to(dest).as_posix() in {"bin/terraform","bin/agentsh","bin/agentsh-unixwrap","bin/pipelock","bin/opa"} else 0o644)
+ def main():
+     cfg=json.loads(Path("/etc/heph/settings.json").read_text())
+     target=Path("/opt/heph/runtime");target.parent.mkdir(mode=0o755,parents=True,exist_ok=True)
+--- a/tests/unit/test_gate09.py
++++ b/tests/unit/test_gate09.py
+@@ -24,6 +24,7 @@
+ from core.workflow_contract import advance
+ from test_gate08 import checked,ref,NOW
+ from core import planning_flow
++from gate14_fixture import fake_evaluate
+ 
+ PLAN_ID="plan-"+"1"*32
+ EMPTY={"version":4,"terraform_version":"1.14.8","serial":0,
+@@ -189,7 +190,7 @@
+         return b""
+     def go(self,store,states=None,run=None,now=lambda:NOW):
+         with patch.object(tf,"verify_toolchain"),patch.object(agent,"open_planner",return_value=(dict(CREDS),object())), \
+-             patch.object(agent,"read_empty_state",side_effect=states or [FP,FP]),patch.object(agent,"assert_no_lock"),patch.object(tf,"run",side_effect=run or self.fake_run):
++             patch.object(agent,"read_empty_state",side_effect=states or [FP,FP,FP]),patch.object(agent,"assert_no_lock"),patch.object(tf,"run",side_effect=run or self.fake_run),patch.object(agent,"evaluate_policy",side_effect=fake_evaluate):
+             return agent.create_plan(self.cfg,self.req,self.inv,self.des,self.z,target=self.target,catalog=self.cat,store=store,now=now)
+     def test_bound_configuration_hash(self):
+         b=agent.bind_backend(self.z,self.cfg)
+--- a/tests/unit/test_gate10.py
++++ b/tests/unit/test_gate10.py
+@@ -22,6 +22,7 @@
+ from test_gate06 import ctx,Fake,baseline,NOW
+ from test_gate08 import checked
+ from test_gate09 import plan_doc,blob,FP,CREDS
++from gate14_fixture import fake_evaluate,fake_verify
+ 
+ class Fixture(ex.Services):
+     def __init__(self,root):
+@@ -44,12 +45,12 @@
+             return b""
+         with patch.object(tf,"verify_toolchain"),patch.object(tf,"run",side_effect=fake_run), \
+             patch.object(agent,"open_planner",return_value=(dict(CREDS),object())), \
+-            patch.object(agent,"assert_no_lock"),patch.object(agent,"read_empty_state",return_value=FP):
++            patch.object(agent,"assert_no_lock"),patch.object(agent,"read_empty_state",return_value=FP),patch.object(agent,"evaluate_policy",side_effect=fake_evaluate):
+             return super().plan(w,z)
+     def review(self,w,receipt):
+         self.reviews+=1
+         with patch.object(review,"open_planner",return_value=(dict(CREDS),object())), \
+-            patch.object(review,"assert_no_lock"),patch.object(review,"read_empty_state",return_value=self.fp):
++            patch.object(review,"assert_no_lock"),patch.object(review,"read_empty_state",return_value=self.fp),patch.object(review,"verify_policy_receipt",side_effect=fake_verify):
+             return super().review(w,receipt)
+ 
+ class ExecutiveTests(unittest.TestCase):
