@@ -1,0 +1,12 @@
+[Unit]
+Description=HEPHAESTUS Gate 13 mandatory host egress policy
+Before=heph-pipelock.service
+After=local-fs.target
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /opt/heph/runtime/security/gate13/firewall.py install
+RemainAfterExit=yes
+UMask=0077
+# Intentionally NO ExecStop rule deletion.
+[Install]
+WantedBy=multi-user.target

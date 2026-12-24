@@ -1,0 +1,292 @@
+--- a/core/session.py
++++ b/core/session.py
+@@ -3,6 +3,7 @@
+ import boto3
+ from botocore.config import Config
+ from core.pipelock_client import proxy_config
++from core.runtime_credentials import active as broker_active, read_runtime
+ from core.identity import assert_role_session, assert_region
+ 
+ def session(settings):
+@@ -14,12 +15,19 @@
+     if any(k in os.environ for k in forbidden) or any(k.startswith("AWS_ENDPOINT_URL") for k in os.environ):
+         raise ValueError("Unexpected credential source, endpoint or proxy override")
+     os.environ.update(AWS_CONFIG_FILE="/dev/null", AWS_SHARED_CREDENTIALS_FILE="/dev/null",
+-                      AWS_IGNORE_CONFIGURED_ENDPOINT_URLS="true", AWS_EC2_METADATA_DISABLED="false",
++                      AWS_IGNORE_CONFIGURED_ENDPOINT_URLS="true", AWS_EC2_METADATA_DISABLED="true" if broker_active() else "false",
+                       AWS_STS_REGIONAL_ENDPOINTS="regional")
+-    s = boto3.Session(region_name=settings.region)
++    if broker_active():
++        obj = read_runtime()
++        s = boto3.Session(region_name=settings.region, aws_access_key_id=obj["AccessKeyId"],
++                          aws_secret_access_key=obj["SecretAccessKey"], aws_session_token=obj["Token"])
++        expected = "explicit"
++    else:
++        s = boto3.Session(region_name=settings.region)
++        expected = "iam-role"
+     creds = s.get_credentials()
+-    if creds is None or creds.method != "iam-role":
+-        raise ValueError("Expected EC2 instance-profile credentials")
++    if creds is None or creds.method != expected:
++        raise ValueError("Unexpected credential provider")
+     who = client(s,"sts",settings).get_caller_identity()
+     assert_role_session(who, settings.account, settings.role("runtime"))
+     return s
+--- a/security/agentsh/entry.py
++++ b/security/agentsh/entry.py
+@@ -80,6 +80,11 @@
+     if args==["probe"]:return probe()
+     if args==["probe-child"]:
+         out=child_checks();print(json.dumps(out));return 0 if all(out.values()) else 2
++    if args==["gate13-child"]:
++        if not os.environ.get("AGENTSH_SESSION_ID"):return 2
++        sys.path[:0]=[str(R)]
++        from security.gate13.probe import descendant
++        data=descendant();print(json.dumps(data));return 0 if all(data.values()) else 2
+     # Marker only diagnostic; the separate root launcher runs the actual probes.
+     if args[0]!="heph" or not os.environ.get("AGENTSH_SESSION_ID") or "AGENTSH_API_KEY" in os.environ:return 2
+     sys.path[:0]=[str(R/"vendor"),str(R)]
+@@ -87,6 +92,14 @@
+     try:report=preflight()
+     except PipelockRejected:
+         print("GATE12_BLOCKED: mediation preflight failed",file=sys.stderr);return 2
++    if args[1:]==["gate13-check"]:
++        from security.gate13.probe import agent
++        checks=agent()
++        child=command(["/usr/bin/python3","-I","-B",str(ENTRY),"gate13-child"])
++        if child.returncode or not all(checks.values()):return 2
++        print(json.dumps({"status":"GATE13_WRAPPED_PROBE_PASS","pipelock":report,
++                          "agent":checks,"descendant":json.loads(child.stdout)}))
++        return 0
+     if args[1:]==["gate12-check"]:
+         print(json.dumps(report));return 0
+     print("PIPELOCK_PREFLIGHT "+json.dumps(report,separators=(",",":")),file=sys.stderr,flush=True)
+--- a/security/agentsh/server.yaml
++++ b/security/agentsh/server.yaml
+@@ -88,7 +88,8 @@
+       "/proc/cpuinfo",
+       "/proc/meminfo",
+       "/proc/sys/kernel/random/boot_id",
+-      "/etc/heph/pipelock-scan-token"
++      "/etc/heph/pipelock-scan-token",
++      "/run/heph-gate13"
+     ],
+     "allow_write": [
+       "/var/lib/heph/gate09",
+@@ -103,7 +104,8 @@
+       "/etc/heph/agentsh",
+       "/var/log/heph/gate11",
+       "/etc/heph/pipelock",
+-      "/var/lib/heph/pipelock"
++      "/var/lib/heph/pipelock",
++      "/run/heph-gate13/firewall.json"
+     ],
+     "network": {
+       "allow_connect_tcp": true,
+--- a/security/agentsh/policies/heph-gate11.yaml
++++ b/security/agentsh/policies/heph-gate11.yaml
+@@ -29,7 +29,8 @@
+         "/etc/heph/pipelock",
+         "/etc/heph/pipelock/**",
+         "/var/lib/heph/pipelock",
+-        "/var/lib/heph/pipelock/**"
++        "/var/lib/heph/pipelock/**",
++        "/run/heph-gate13/firewall.json"
+       ],
+       "operations": [
+         "*"
+@@ -103,7 +104,9 @@
+         "/proc/cpuinfo",
+         "/proc/meminfo",
+         "/proc/sys/kernel/random/boot_id",
+-        "/etc/heph/pipelock-scan-token"
++        "/etc/heph/pipelock-scan-token",
++        "/run/heph-gate13",
++        "/run/heph-gate13/runtime-credentials.json"
+       ],
+       "operations": [
+         "read",
+@@ -158,7 +161,8 @@
+         "/usr/bin/python3.12"
+       ],
+       "args_patterns": [
+-        "^-I -B /opt/heph/runtime/security/agentsh/entry.py probe-child$"
++        "^-I -B /opt/heph/runtime/security/agentsh/entry.py probe-child$",
++        "^-I -B /opt/heph/runtime/security/agentsh/entry.py gate13-child$"
+       ],
+       "decision": "allow"
+     },
+@@ -230,26 +234,13 @@
+       "decision": "deny"
+     },
+     {
+-      "name": "allow-imdsv2",
++      "name": "allow-local-mediation",
+       "cidrs": [
+-        "169.254.169.254/32"
++        "127.0.0.1/32"
+       ],
+       "ports": [
+-        80
+-      ],
+-      "decision": "allow"
+-    },
+-    {
+-      "name": "allow-aws-https",
+-      "domains": [
+-        "sts.*.amazonaws.com",
+-        "ec2.*.amazonaws.com",
+-        "bedrock-runtime.*.amazonaws.com",
+-        "s3.*.amazonaws.com",
+-        "*.s3.*.amazonaws.com"
+-      ],
+-      "ports": [
+-        443
++        18888,
++        19090
+       ],
+       "decision": "allow"
+     }
+--- a/security/agentsh/launch.py
++++ b/security/agentsh/launch.py
+@@ -19,6 +19,10 @@
+ from uuid import uuid4
+ 
+ R=Path("/opt/heph/runtime")
++sys.path.insert(0,str(R))
++from security.gate13 import enforcement as gate13
++from security.gate13.firewall import FirewallError
++from security.gate13.credentials import CredentialError
+ B=Path("/var/lib/heph/gate11")
+ G=B/"guard"
+ LOG=Path("/var/log/heph/gate11")
+@@ -30,7 +34,7 @@
+ PIN={A:"5a0670659c0ce2c73efcc5727e92c1961b21306f97603e880a949820aeec3db8",
+      W:"2bf6422ea11a73abb67ac9144fb0aadc6d6b71990e82b4bf4475e6d1b4fe003f"}
+ BASE=["/usr/bin/python3","-I","-B",str(E)]
+-SIMPLE={"identity","heartbeat","discover","reason","catalog","render","plan","workflow-start","gate12-check"}
++SIMPLE={"identity","heartbeat","discover","reason","catalog","render","plan","workflow-start","gate12-check","gate13-check"}
+ THREAD={"workflow-status","workflow-resume"}
+ MAX_AUDIT=32*1024*1024
+ PROBE_KEYS={"uid_unprivileged","positive_file_io","terraform_version_allowed","forbidden_read_denied",
+@@ -103,6 +107,7 @@
+     lockfd=os.open(B/".operator.lock",os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
+     try:
+         fcntl.flock(lockfd,fcntl.LOCK_EX|fcntl.LOCK_NB)
++        gate13.unit_context()
+         return supervise(argv,uid,gid)
+     finally:os.close(lockfd)
+ 
+@@ -123,7 +128,7 @@
+     child={"user":uid,"group":gid,"extra_groups":[],"cwd":B/"workspace"}
+     def run(args,*,moreenv=None,timeout=40,**kw):
+         return subprocess.run(args,env=env if moreenv is None else moreenv,timeout=timeout,
+-                              **child,**kw)
++                              stdin=subprocess.DEVNULL,close_fds=True,**child,**kw)
+     # Actual capabilities evaluated as the same user that supervises the child.
+     detect=run([str(A),"detect","-o","json"],capture_output=True)
+     if detect.returncode!=0:raise Stop("CAPABILITY_DIAGNOSTIC_FAILED")
+@@ -181,11 +186,7 @@
+             if argv==["gate11-check"]:
+                 print(json.dumps(record));return 0
+             if guard.poll() is not None:raise Stop("GUARD_LOST")
+-            # Wrap the actual Gate 10 Python process and every Terraform child.
+-            with (reportdir/"workflow.stderr").open("xb") as runtime_log:
+-                completed=run([*wrap,*BASE,"heph",*argv],moreenv=launch_env,timeout=540,stderr=runtime_log)
+-            if guard.poll() is not None:raise Stop("GUARD_LOST")
+-            return completed.returncode
++            return gate13.execute(argv,run,wrap,BASE,launch_env,child,reportdir,guard,gid)
+         finally:
+             if guard is not None:
+                 with contextlib.suppress(ProcessLookupError):os.killpg(guard.pid,signal.SIGTERM)
+@@ -225,6 +226,6 @@
+ 
+ if __name__=="__main__":
+     try:sys.exit(main(sys.argv[1:]))
+-    except (Stop,OSError,ValueError,subprocess.SubprocessError) as e:
+-        print("GATE11_BLOCKED: "+(str(e) if isinstance(e,Stop) else type(e).__name__),file=sys.stderr)
++    except (Stop,FirewallError,gate13.EnforcementError,CredentialError,OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as e:
++        print("GATE13_BLOCKED: "+(str(e) if isinstance(e,(Stop,FirewallError,gate13.EnforcementError,CredentialError)) else type(e).__name__),file=sys.stderr)
+         sys.exit(2)
+--- a/security/pipelock/heph-pipelock.service
++++ b/security/pipelock/heph-pipelock.service
+@@ -1,6 +1,7 @@
+ [Unit]
+ Description=HEPHAESTUS Gate 12 Pipelock (local proxy and evaluation plane)
+-After=network-online.target
++Requires=heph-gate13-firewall.service
++After=network-online.target heph-gate13-firewall.service
+ Wants=network-online.target
+ 
+ [Service]
+@@ -11,6 +12,7 @@
+ Environment=HOME=/var/lib/heph/pipelock
+ Environment=PIPELOCK_HOME=/var/lib/heph/pipelock
+ Environment=PATH=/usr/bin:/bin
++Environment=GODEBUG=netdns=go
+ UnsetEnvironment=AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy NO_PROXY no_proxy
+ ExecStartPre=/opt/heph/runtime/bin/pipelock check --config /etc/heph/pipelock/config.json
+ ExecStart=/opt/heph/runtime/bin/pipelock run --config /etc/heph/pipelock/config.json
+@@ -28,7 +30,7 @@
+ RestrictSUIDSGID=yes
+ RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ ReadWritePaths=/var/lib/heph/pipelock
+-InaccessiblePaths=/var/lib/heph/gate09 /var/lib/heph/gate10 /var/lib/heph/gate11 /var/log/heph/gate11 /etc/heph/pipelock-scan-token
++InaccessiblePaths=/var/lib/heph/gate09 /var/lib/heph/gate10 /var/lib/heph/gate11 /var/log/heph/gate11 /etc/heph/pipelock-scan-token /run/heph-gate13
+ # Defense in depth; actual cgroup-BPF availability must be verified on target.
+ IPAddressDeny=169.254.169.254/32
+ IPAddressDeny=fd00:ec2::254/128
+--- a/infra/terraform/modules/runtime/cloud-init.sh.tftpl
++++ b/infra/terraform/modules/runtime/cloud-init.sh.tftpl
+@@ -19,11 +19,12 @@
+ printf '%s' '${bootstrap_b64}' | base64 -d >/etc/heph/bootstrap.py
+ chmod 0600 /etc/heph/bootstrap.py
+ /usr/bin/python3 /etc/heph/bootstrap.py
++/usr/bin/python3 -I -B /opt/heph/runtime/security/gate13/install.py
+ /usr/bin/python3 -I -B /opt/heph/runtime/security/pipelock/install.py
+ cat >/usr/local/bin/heph <<'WRAPPER'
+ #!/bin/sh
+ set -eu
+-exec /usr/bin/python3 -I -B /opt/heph/runtime/security/agentsh/launch.py "$@"
++exec /usr/bin/python3 -I -B /opt/heph/runtime/security/gate13/operator.py "$@"
+ WRAPPER
+ chmod 0755 /usr/local/bin/heph
+ touch /etc/heph/bootstrap-complete
+--- a/scripts/operations/build_gate06_release.py
++++ b/scripts/operations/build_gate06_release.py
+@@ -29,7 +29,7 @@
+ LOCKS=["runtime/requirements.lock","runtime/gate05-requirements.lock"]
+ 
+ def build(target_file, *, gate="gate06", additional_files=(), generated_files=None):
+-    if gate not in {"gate06","gate07","gate08","gate09","gate10","gate11","gate12"}:raise ValueError("unsupported release gate")
++    if gate not in {"gate06","gate07","gate08","gate09","gate10","gate11","gate12","gate13"}:raise ValueError("unsupported release gate")
+     with target_file.open("rb") as f:raw=f.read(16385)
+     if len(raw)>16384:raise ValueError("target too large")
+     t=parse_contract(ApprovedTarget,raw)
+@@ -55,7 +55,7 @@
+         cmd=["uv","pip","install","--target",str(stage/"vendor"),"--python-platform","x86_64-manylinux2014",
+              "--python-version","3.12","--require-hashes","--only-binary",":all:",
+              "--index-url","https://pypi.org/simple"]
+-        for lock in LOCKS+ (["runtime/gate10-requirements.lock"] if gate in {"gate10","gate11","gate12"} else []):cmd.extend(["-r",str(ROOT/lock)])
++        for lock in LOCKS+ (["runtime/gate10-requirements.lock"] if gate in {"gate10","gate11","gate12","gate13"} else []):cmd.extend(["-r",str(ROOT/lock)])
+         subprocess.run(cmd,check=True)
+         zipped=tmp/"terraform.zip"
+         with urllib.request.urlopen(URL,timeout=60) as resp,zipped.open("wb") as out:shutil.copyfileobj(resp,out)
+@@ -65,7 +65,7 @@
+             with z.open("terraform") as source:shutil.copyfileobj(source,f)
+         (stage/"bin/terraform").chmod(0o755)
+         archive=tmp/"release.tar.gz"
+-        if gate in {"gate10","gate11","gate12"} and sum(p.stat().st_size for p in stage.rglob("*") if p.is_file() and "__pycache__" not in p.parts)>512*1024*1024:
++        if gate in {"gate10","gate11","gate12","gate13"} and sum(p.stat().st_size for p in stage.rglob("*") if p.is_file() and "__pycache__" not in p.parts)>512*1024*1024:
+             raise ValueError("expanded archive too large")
+         with tarfile.open(archive,"w:gz") as tar:
+             for p in sorted(stage.rglob("*")):
+@@ -73,7 +73,7 @@
+                 if "__pycache__" in p.parts:continue
+                 tar.add(p,arcname=p.relative_to(stage),recursive=False)
+         sha=digest(archive);dest=base/(sha+".tar.gz")
+-        if archive.stat().st_size>(400 if gate in {"gate09","gate10","gate11","gate12"} else 150)*1024*1024:raise ValueError("archive too large")
++        if archive.stat().st_size>(400 if gate in {"gate09","gate10","gate11","gate12","gate13"} else 150)*1024*1024:raise ValueError("archive too large")
+         with dest.open("xb") as f,archive.open("rb") as source:shutil.copyfileobj(source,f)
+         dest.chmod(0o600)
+         print("RELEASE_SHA256="+sha);print("RELEASE_FILE="+str(dest))
