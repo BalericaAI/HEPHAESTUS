@@ -1,0 +1,106 @@
+--- a/heph.py
++++ b/heph.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""HEPHAESTUS Gate 04 CLI skeleton. No autonomous planning or apply yet."""
++"""HEPHAESTUS Gate 07 CLI. Read-only discovery and typed reasoning; no plan or apply."""
+ import argparse
+ import json
+ import sys
+@@ -11,13 +11,31 @@
+ 
+ def main():
+     parser=argparse.ArgumentParser(description=__doc__)
+-    parser.add_argument("command",choices=["identity","heartbeat","discover"])
++    parser.add_argument("command",choices=["identity","heartbeat","discover","reason"])
+     parser.add_argument("--snapshot",action="store_true",help="Include normalized inventory (sensitive IDs)")
++    parser.add_argument("--details",action="store_true",help="Show sensitive normalized IDs for reason")
+     args=parser.parse_args()
++    if args.details and args.command!="reason":
++        parser.error("--details is only valid with reason")
+     if args.snapshot and args.command!="discover":
+         parser.error("--snapshot is only valid with discover")
+     try:
+         settings=load()
++        if args.command=="reason":
++            from core.reasoning_flow import run_reason
++            from core.reasoning_input import MAX_INPUT
++            def deadline(signum,frame):
++                raise TimeoutError("reasoning deadline")
++            signal.signal(signal.SIGALRM,deadline)
++            signal.alarm(180)
++            try:
++                # Explicit bounded stdin only; EOF required. No argv prompt or file path.
++                raw=sys.stdin.buffer.read(MAX_INPUT+1)
++                result,rc=run_reason(settings,raw,details=args.details)
++                print(json.dumps(result))
++                return rc
++            finally:
++                signal.alarm(0)
+         if args.command=="discover":
+             from agents.discovery_agent import discover
+             # Linux private host: total diagnostic deadline includes STS.
+--- a/scripts/operations/build_gate06_release.py
++++ b/scripts/operations/build_gate06_release.py
+@@ -28,17 +28,18 @@
+ ]
+ LOCKS=["runtime/requirements.lock","runtime/gate05-requirements.lock"]
+ 
+-def build(target_file):
++def build(target_file, *, gate="gate06", additional_files=()):
++    if gate not in {"gate06","gate07"}:raise ValueError("unsupported release gate")
+     with target_file.open("rb") as f:raw=f.read(16385)
+     if len(raw)>16384:raise ValueError("target too large")
+     t=parse_contract(ApprovedTarget,raw)
+     if t.ami_owner_id!=CANONICAL_OWNER:raise ValueError("wrong AMI owner")
+     # Require the exact CLI patch to have been applied, or a reviewed equivalent.
+     if '"discover"' not in (ROOT/"heph.py").read_text():raise ValueError("Gate 06 CLI patch missing")
+-    base=ROOT/".heph/gate06";base.mkdir(parents=True,exist_ok=True)
++    base=ROOT/".heph"/gate;base.mkdir(parents=True,exist_ok=True)
+     with tempfile.TemporaryDirectory(prefix="heph6-") as d:
+         tmp=Path(d);stage=tmp/"release";stage.mkdir()
+-        for name in FILES+ADDITIONS:
++        for name in FILES+ADDITIONS+list(additional_files):
+             src=ROOT/name; dest=stage/name
+             if not src.is_file() or src.is_symlink():raise ValueError("source missing/unsafe")
+             dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dest)
+--- a/scripts/operations/rotate_gate06_release.py
++++ b/scripts/operations/rotate_gate06_release.py
+@@ -58,7 +58,7 @@
+             require(new["policies"][name]["trust"]==old["policies"][name]["trust"],"Runtime trust changed")
+     return new
+ 
+-def main():
++def main(*, work=WORK):
+     ap=argparse.ArgumentParser(description=__doc__)
+     sub=ap.add_subparsers(dest="action",required=True)
+     sub.add_parser("prepare-target")
+@@ -72,13 +72,13 @@
+         require(c["launch"]==(args.action!="rotate"),"Unexpected launch flag")
+         g4.network(aws,c,args.action!="rotate")
+         expected=foundation_target(aws,c)
+-        WORK.mkdir(parents=True,exist_ok=True)
++        work.mkdir(parents=True,exist_ok=True)
+         if args.action=="prepare-target":
+-            g3.create_exclusive(WORK/"target.json",canonical_bytes(expected).decode()+"\n")
+-            print("TARGET_WRITTEN: .heph/gate06/target.json (review before building)")
++            g3.create_exclusive(work/"target.json",canonical_bytes(expected).decode()+"\n")
++            print("TARGET_WRITTEN: "+str((work/"target.json").relative_to(ROOT))+" (review before building)")
+         elif args.action=="pause":
+             old=g4.CFG.read_text()
+-            g3.create_exclusive(WORK/"runtime.before-pause.json",old)
++            g3.create_exclusive(work/"runtime.before-pause.json",old)
+             g4.rewrite(g4.CFG,old,g3.text(c|{"launch":False}))
+             print("LAUNCH_DISABLED_LOCALLY: review plan for exactly one runtime destruction")
+         else:
+@@ -90,8 +90,8 @@
+             newi=rotation_config(i,sha)
+             a,b=g3.CONFIG.read_text(),g4.CFG.read_text()
+             # Paused runtime, exclusive backups; two local rewrites are not transactional.
+-            g3.create_exclusive(WORK/"identity.before-rotate.json",a)
+-            g3.create_exclusive(WORK/"runtime.before-rotate.json",b)
++            g3.create_exclusive(work/"identity.before-rotate.json",a)
++            g3.create_exclusive(work/"runtime.before-rotate.json",b)
+             g4.rewrite(g3.CONFIG,a,g3.text(newi))
+             g4.rewrite(g4.CFG,b,g3.text(newc))
+             print("ROTATION_CONFIG_WRITTEN: review identity and S3 endpoint plans; launch stays false")
