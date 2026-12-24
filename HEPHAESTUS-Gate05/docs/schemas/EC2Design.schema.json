@@ -1,0 +1,52 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "ami_id": {
+      "pattern": "^ami-([0-9a-f]{8}|[0-9a-f]{17})$",
+      "title": "Ami Id",
+      "type": "string"
+    },
+    "module_id": {
+      "const": "aws.ec2.private",
+      "title": "Module Id",
+      "type": "string"
+    },
+    "rationale": {
+      "maxLength": 512,
+      "minLength": 1,
+      "title": "Rationale",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "security_group_id": {
+      "pattern": "^sg-([0-9a-f]{8}|[0-9a-f]{17})$",
+      "title": "Security Group Id",
+      "type": "string"
+    },
+    "subnet_id": {
+      "pattern": "^subnet-([0-9a-f]{8}|[0-9a-f]{17})$",
+      "title": "Subnet Id",
+      "type": "string"
+    },
+    "vpc_id": {
+      "pattern": "^vpc-([0-9a-f]{8}|[0-9a-f]{17})$",
+      "title": "Vpc Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "module_id",
+    "vpc_id",
+    "subnet_id",
+    "security_group_id",
+    "ami_id",
+    "rationale"
+  ],
+  "title": "EC2Design",
+  "type": "object"
+}

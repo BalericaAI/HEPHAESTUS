@@ -1,0 +1,17 @@
+{
+  "resources": [
+    {"kind": "vpc", "resource_id": "vpc-11111111111111111"},
+    {"kind": "subnet", "resource_id": "subnet-22222222222222222",
+     "vpc_id": "vpc-11111111111111111", "az": "us-east-1a",
+     "route_class": "PRIVATE", "map_public_ip_on_launch": false},
+    {"kind": "security_group", "resource_id": "sg-33333333333333333",
+     "vpc_id": "vpc-11111111111111111", "ingress_class": "NONE"},
+    {"kind": "ami", "resource_id": "ami-44444444444444444",
+     "owner_id": "222222222222", "architecture": "x86_64",
+     "operating_system": "ubuntu-24.04", "state": "available"}
+  ],
+  "edges": [
+    {"source": "subnet-22222222222222222", "target": "vpc-11111111111111111", "relation": "IN_VPC"},
+    {"source": "sg-33333333333333333", "target": "vpc-11111111111111111", "relation": "IN_VPC"}
+  ]
+}

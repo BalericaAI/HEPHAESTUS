@@ -1,0 +1,9 @@
+{
+  "schema_version": "1.0",
+  "module_id": "aws.ec2.private",
+  "vpc_id": "vpc-11111111111111111",
+  "subnet_id": "subnet-22222222222222222",
+  "security_group_id": "sg-33333333333333333",
+  "ami_id": "ami-44444444444444444",
+  "rationale": "Reference private EC2 in the synthetic approved workload subnet."
+}

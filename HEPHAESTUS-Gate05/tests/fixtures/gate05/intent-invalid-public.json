@@ -1,0 +1,15 @@
+{
+  "schema_version": "1.0",
+  "resource_type": "ec2",
+  "parameters": {
+    "name": "heph-demo",
+    "instance_type": "t3.micro",
+    "operating_system": "ubuntu-24.04",
+    "subnet_type": "private",
+    "public_ip": true,
+    "ebs_encrypted": true,
+    "ebs_size_gb": 30,
+    "imds_tokens": "required",
+    "monitoring": true
+  }
+}

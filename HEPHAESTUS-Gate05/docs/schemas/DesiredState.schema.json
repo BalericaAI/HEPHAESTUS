@@ -1,0 +1,206 @@
+{
+  "$defs": {
+    "EC2Design": {
+      "additionalProperties": false,
+      "properties": {
+        "ami_id": {
+          "pattern": "^ami-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Ami Id",
+          "type": "string"
+        },
+        "module_id": {
+          "const": "aws.ec2.private",
+          "title": "Module Id",
+          "type": "string"
+        },
+        "rationale": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "security_group_id": {
+          "pattern": "^sg-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Security Group Id",
+          "type": "string"
+        },
+        "subnet_id": {
+          "pattern": "^subnet-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Subnet Id",
+          "type": "string"
+        },
+        "vpc_id": {
+          "pattern": "^vpc-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Vpc Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "module_id",
+        "vpc_id",
+        "subnet_id",
+        "security_group_id",
+        "ami_id",
+        "rationale"
+      ],
+      "title": "EC2Design",
+      "type": "object"
+    },
+    "PrivateEC2Parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "ebs_encrypted": {
+          "const": true,
+          "title": "Ebs Encrypted",
+          "type": "boolean"
+        },
+        "ebs_size_gb": {
+          "maximum": 50,
+          "minimum": 20,
+          "title": "Ebs Size Gb",
+          "type": "integer"
+        },
+        "imds_tokens": {
+          "const": "required",
+          "title": "Imds Tokens",
+          "type": "string"
+        },
+        "instance_type": {
+          "enum": [
+            "t3.micro",
+            "t3.small",
+            "t3.medium"
+          ],
+          "title": "Instance Type",
+          "type": "string"
+        },
+        "monitoring": {
+          "const": true,
+          "title": "Monitoring",
+          "type": "boolean"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9-]{1,39}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "operating_system": {
+          "const": "ubuntu-24.04",
+          "title": "Operating System",
+          "type": "string"
+        },
+        "public_ip": {
+          "const": false,
+          "title": "Public Ip",
+          "type": "boolean"
+        },
+        "subnet_type": {
+          "const": "private",
+          "title": "Subnet Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "instance_type",
+        "operating_system",
+        "subnet_type",
+        "public_ip",
+        "ebs_encrypted",
+        "ebs_size_gb",
+        "imds_tokens",
+        "monitoring"
+      ],
+      "title": "PrivateEC2Parameters",
+      "type": "object"
+    },
+    "Scope": {
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "pattern": "^[0-9]{12}$",
+          "title": "Account Id",
+          "type": "string"
+        },
+        "environment": {
+          "const": "dev",
+          "title": "Environment",
+          "type": "string"
+        },
+        "region": {
+          "pattern": "^(us|eu|ap|sa|ca|me|af|il|mx)-[a-z]+-[1-9][0-9]?$",
+          "title": "Region",
+          "type": "string"
+        }
+      },
+      "required": [
+        "account_id",
+        "region",
+        "environment"
+      ],
+      "title": "Scope",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "design": {
+      "$ref": "#/$defs/EC2Design"
+    },
+    "inventory_id": {
+      "pattern": "^inv-[0-9a-f]{32}$",
+      "title": "Inventory Id",
+      "type": "string"
+    },
+    "inventory_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Inventory Sha256",
+      "type": "string"
+    },
+    "parameters": {
+      "$ref": "#/$defs/PrivateEC2Parameters"
+    },
+    "request_id": {
+      "pattern": "^req-[0-9a-f]{32}$",
+      "title": "Request Id",
+      "type": "string"
+    },
+    "request_sha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "title": "Request Sha256",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "scope": {
+      "$ref": "#/$defs/Scope"
+    },
+    "trace_id": {
+      "pattern": "^trace-[0-9a-f]{32}$",
+      "title": "Trace Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "request_id",
+    "trace_id",
+    "scope",
+    "inventory_id",
+    "inventory_sha256",
+    "request_sha256",
+    "design",
+    "parameters"
+  ],
+  "title": "DesiredState",
+  "type": "object"
+}

@@ -1,0 +1,95 @@
+{
+  "$defs": {
+    "PrivateEC2Parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "ebs_encrypted": {
+          "const": true,
+          "title": "Ebs Encrypted",
+          "type": "boolean"
+        },
+        "ebs_size_gb": {
+          "maximum": 50,
+          "minimum": 20,
+          "title": "Ebs Size Gb",
+          "type": "integer"
+        },
+        "imds_tokens": {
+          "const": "required",
+          "title": "Imds Tokens",
+          "type": "string"
+        },
+        "instance_type": {
+          "enum": [
+            "t3.micro",
+            "t3.small",
+            "t3.medium"
+          ],
+          "title": "Instance Type",
+          "type": "string"
+        },
+        "monitoring": {
+          "const": true,
+          "title": "Monitoring",
+          "type": "boolean"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9-]{1,39}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "operating_system": {
+          "const": "ubuntu-24.04",
+          "title": "Operating System",
+          "type": "string"
+        },
+        "public_ip": {
+          "const": false,
+          "title": "Public Ip",
+          "type": "boolean"
+        },
+        "subnet_type": {
+          "const": "private",
+          "title": "Subnet Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "instance_type",
+        "operating_system",
+        "subnet_type",
+        "public_ip",
+        "ebs_encrypted",
+        "ebs_size_gb",
+        "imds_tokens",
+        "monitoring"
+      ],
+      "title": "PrivateEC2Parameters",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "parameters": {
+      "$ref": "#/$defs/PrivateEC2Parameters"
+    },
+    "resource_type": {
+      "const": "ec2",
+      "title": "Resource Type",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "resource_type",
+    "parameters"
+  ],
+  "title": "IntentProposal",
+  "type": "object"
+}

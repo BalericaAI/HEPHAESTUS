@@ -1,0 +1,1282 @@
+{
+  "$defs": {
+    "ChangeCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "create": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Create",
+          "type": "integer"
+        },
+        "delete": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Delete",
+          "type": "integer"
+        },
+        "no_op": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "No Op",
+          "type": "integer"
+        },
+        "read": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Read",
+          "type": "integer"
+        },
+        "replace": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Replace",
+          "type": "integer"
+        },
+        "update": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Update",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "create",
+        "update",
+        "delete",
+        "replace",
+        "read",
+        "no_op"
+      ],
+      "title": "ChangeCounts",
+      "type": "object"
+    },
+    "DesiredState": {
+      "additionalProperties": false,
+      "properties": {
+        "design": {
+          "$ref": "#/$defs/EC2Design"
+        },
+        "inventory_id": {
+          "pattern": "^inv-[0-9a-f]{32}$",
+          "title": "Inventory Id",
+          "type": "string"
+        },
+        "inventory_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Inventory Sha256",
+          "type": "string"
+        },
+        "parameters": {
+          "$ref": "#/$defs/PrivateEC2Parameters"
+        },
+        "request_id": {
+          "pattern": "^req-[0-9a-f]{32}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "request_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Request Sha256",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "trace_id": {
+          "pattern": "^trace-[0-9a-f]{32}$",
+          "title": "Trace Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "request_id",
+        "trace_id",
+        "scope",
+        "inventory_id",
+        "inventory_sha256",
+        "request_sha256",
+        "design",
+        "parameters"
+      ],
+      "title": "DesiredState",
+      "type": "object"
+    },
+    "DiscoveryError": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "enum": [
+            "ACCESS_DENIED",
+            "THROTTLED",
+            "TIMEOUT",
+            "PAGINATION_LIMIT",
+            "UNEXPECTED"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "operation": {
+          "enum": [
+            "describe_vpcs",
+            "describe_subnets",
+            "describe_security_groups",
+            "describe_images",
+            "describe_instances",
+            "describe_volumes",
+            "describe_route_tables"
+          ],
+          "title": "Operation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation",
+        "code"
+      ],
+      "title": "DiscoveryError",
+      "type": "object"
+    },
+    "EC2Design": {
+      "additionalProperties": false,
+      "properties": {
+        "ami_id": {
+          "pattern": "^ami-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Ami Id",
+          "type": "string"
+        },
+        "module_id": {
+          "const": "aws.ec2.private",
+          "title": "Module Id",
+          "type": "string"
+        },
+        "rationale": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Rationale",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "security_group_id": {
+          "pattern": "^sg-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Security Group Id",
+          "type": "string"
+        },
+        "subnet_id": {
+          "pattern": "^subnet-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Subnet Id",
+          "type": "string"
+        },
+        "vpc_id": {
+          "pattern": "^vpc-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Vpc Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "module_id",
+        "vpc_id",
+        "subnet_id",
+        "security_group_id",
+        "ami_id",
+        "rationale"
+      ],
+      "title": "EC2Design",
+      "type": "object"
+    },
+    "EC2ModuleParameters": {
+      "additionalProperties": false,
+      "properties": {
+        "ami_id": {
+          "pattern": "^ami-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Ami Id",
+          "type": "string"
+        },
+        "requested": {
+          "$ref": "#/$defs/PrivateEC2Parameters"
+        },
+        "security_group_id": {
+          "pattern": "^sg-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Security Group Id",
+          "type": "string"
+        },
+        "subnet_id": {
+          "pattern": "^subnet-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Subnet Id",
+          "type": "string"
+        },
+        "vpc_id": {
+          "pattern": "^vpc-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Vpc Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "requested",
+        "vpc_id",
+        "subnet_id",
+        "security_group_id",
+        "ami_id"
+      ],
+      "title": "EC2ModuleParameters",
+      "type": "object"
+    },
+    "Edge": {
+      "additionalProperties": false,
+      "properties": {
+        "relation": {
+          "enum": [
+            "IN_VPC",
+            "IN_SUBNET",
+            "USES_SECURITY_GROUP",
+            "ATTACHED_TO"
+          ],
+          "title": "Relation",
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "pattern": "^vpc-([0-9a-f]{8}|[0-9a-f]{17})$",
+              "type": "string"
+            },
+            {
+              "pattern": "^subnet-([0-9a-f]{8}|[0-9a-f]{17})$",
+              "type": "string"
+            },
+            {
+              "pattern": "^sg-([0-9a-f]{8}|[0-9a-f]{17})$",
+              "type": "string"
+            },
+            {
+              "pattern": "^ami-([0-9a-f]{8}|[0-9a-f]{17})$",
+              "type": "string"
+            },
+            {
+              "pattern": "^i-([0-9a-f]{8}|[0-9a-f]{17})$",
+              "type": "string"
+            },
+            {
+              "pattern": "^vol-([0-9a-f]{8}|[0-9a-f]{17})$",
+              "type": "string"
+            },
+            {
+              "pattern": "^rtb-([0-9a-f]{8}|[0-9a-f]{17})$",
+              "type": "string"
+            }
+          ],
+          "title": "Source"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "pattern": "^vpc-([0-9a-f]{8}|[0-9a-f]{17})$",
+              "type": "string"
+            },
+            {
+              "pattern": "^subnet-([0-9a-f]{8}|[0-9a-f]{17})$",
+              "type": "string"
+            },
+            {
+              "pattern": "^sg-([0-9a-f]{8}|[0-9a-f]{17})$",
+              "type": "string"
+            },
+            {
+              "pattern": "^ami-([0-9a-f]{8}|[0-9a-f]{17})$",
+              "type": "string"
+            },
+            {
+              "pattern": "^i-([0-9a-f]{8}|[0-9a-f]{17})$",
+              "type": "string"
+            },
+            {
+              "pattern": "^vol-([0-9a-f]{8}|[0-9a-f]{17})$",
+              "type": "string"
+            },
+            {
+              "pattern": "^rtb-([0-9a-f]{8}|[0-9a-f]{17})$",
+              "type": "string"
+            }
+          ],
+          "title": "Target"
+        }
+      },
+      "required": [
+        "source",
+        "target",
+        "relation"
+      ],
+      "title": "Edge",
+      "type": "object"
+    },
+    "Image": {
+      "additionalProperties": false,
+      "properties": {
+        "architecture": {
+          "enum": [
+            "x86_64",
+            "arm64",
+            "other"
+          ],
+          "title": "Architecture",
+          "type": "string"
+        },
+        "kind": {
+          "const": "ami",
+          "title": "Kind",
+          "type": "string"
+        },
+        "operating_system": {
+          "enum": [
+            "ubuntu-24.04",
+            "other",
+            "unknown"
+          ],
+          "title": "Operating System",
+          "type": "string"
+        },
+        "owner_id": {
+          "pattern": "^[0-9]{12}$",
+          "title": "Owner Id",
+          "type": "string"
+        },
+        "resource_id": {
+          "pattern": "^ami-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Resource Id",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "available",
+            "pending",
+            "other"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "resource_id",
+        "owner_id",
+        "architecture",
+        "operating_system",
+        "state"
+      ],
+      "title": "Image",
+      "type": "object"
+    },
+    "InfrastructureRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "parameters": {
+          "$ref": "#/$defs/PrivateEC2Parameters"
+        },
+        "received_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "title": "Received At",
+          "type": "string"
+        },
+        "request_id": {
+          "pattern": "^req-[0-9a-f]{32}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "requester_ref": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$",
+          "title": "Requester Ref",
+          "type": "string"
+        },
+        "resource_type": {
+          "const": "ec2",
+          "title": "Resource Type",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "trace_id": {
+          "pattern": "^trace-[0-9a-f]{32}$",
+          "title": "Trace Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "request_id",
+        "trace_id",
+        "scope",
+        "requester_ref",
+        "received_at",
+        "resource_type",
+        "parameters"
+      ],
+      "title": "InfrastructureRequest",
+      "type": "object"
+    },
+    "Instance": {
+      "additionalProperties": false,
+      "properties": {
+        "group_ids": {
+          "items": {
+            "pattern": "^sg-([0-9a-f]{8}|[0-9a-f]{17})$",
+            "type": "string"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "title": "Group Ids",
+          "type": "array"
+        },
+        "kind": {
+          "const": "ec2",
+          "title": "Kind",
+          "type": "string"
+        },
+        "resource_id": {
+          "pattern": "^i-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Resource Id",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "pending",
+            "running",
+            "stopping",
+            "stopped",
+            "shutting-down",
+            "terminated",
+            "unknown"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "subnet_id": {
+          "pattern": "^subnet-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Subnet Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "resource_id",
+        "subnet_id",
+        "group_ids",
+        "state"
+      ],
+      "title": "Instance",
+      "type": "object"
+    },
+    "InventorySnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "captured_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "title": "Captured At",
+          "type": "string"
+        },
+        "completed_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "title": "Completed At",
+          "type": "string"
+        },
+        "completeness": {
+          "enum": [
+            "COMPLETE",
+            "PARTIAL",
+            "FAILED"
+          ],
+          "title": "Completeness",
+          "type": "string"
+        },
+        "edges": {
+          "items": {
+            "$ref": "#/$defs/Edge"
+          },
+          "maxItems": 1536,
+          "title": "Edges",
+          "type": "array"
+        },
+        "errors": {
+          "items": {
+            "$ref": "#/$defs/DiscoveryError"
+          },
+          "maxItems": 32,
+          "title": "Errors",
+          "type": "array"
+        },
+        "inventory_id": {
+          "pattern": "^inv-[0-9a-f]{32}$",
+          "title": "Inventory Id",
+          "type": "string"
+        },
+        "request_id": {
+          "pattern": "^req-[0-9a-f]{32}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "resources": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "ami": "#/$defs/Image",
+                "ebs": "#/$defs/Volume",
+                "ec2": "#/$defs/Instance",
+                "route_table": "#/$defs/RouteTable",
+                "security_group": "#/$defs/SecurityGroup",
+                "subnet": "#/$defs/Subnet",
+                "vpc": "#/$defs/Vpc"
+              },
+              "propertyName": "kind"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Vpc"
+              },
+              {
+                "$ref": "#/$defs/Subnet"
+              },
+              {
+                "$ref": "#/$defs/SecurityGroup"
+              },
+              {
+                "$ref": "#/$defs/Image"
+              },
+              {
+                "$ref": "#/$defs/Instance"
+              },
+              {
+                "$ref": "#/$defs/Volume"
+              },
+              {
+                "$ref": "#/$defs/RouteTable"
+              }
+            ]
+          },
+          "maxItems": 512,
+          "title": "Resources",
+          "type": "array"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "trace_id": {
+          "pattern": "^trace-[0-9a-f]{32}$",
+          "title": "Trace Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "request_id",
+        "trace_id",
+        "scope",
+        "inventory_id",
+        "captured_at",
+        "completed_at",
+        "completeness",
+        "resources",
+        "edges",
+        "errors"
+      ],
+      "title": "InventorySnapshot",
+      "type": "object"
+    },
+    "ModuleSelection": {
+      "additionalProperties": false,
+      "properties": {
+        "catalog_revision": {
+          "pattern": "^[0-9a-f]{40}$",
+          "title": "Catalog Revision",
+          "type": "string"
+        },
+        "catalog_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Catalog Sha256",
+          "type": "string"
+        },
+        "desired_state_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Desired State Sha256",
+          "type": "string"
+        },
+        "module_id": {
+          "const": "aws.ec2.private",
+          "title": "Module Id",
+          "type": "string"
+        },
+        "module_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Module Sha256",
+          "type": "string"
+        },
+        "module_version": {
+          "const": "0.1.0",
+          "title": "Module Version",
+          "type": "string"
+        },
+        "parameters": {
+          "$ref": "#/$defs/EC2ModuleParameters"
+        },
+        "request_id": {
+          "pattern": "^req-[0-9a-f]{32}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "trace_id": {
+          "pattern": "^trace-[0-9a-f]{32}$",
+          "title": "Trace Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "request_id",
+        "trace_id",
+        "scope",
+        "module_id",
+        "module_version",
+        "catalog_revision",
+        "catalog_sha256",
+        "module_sha256",
+        "desired_state_sha256",
+        "parameters"
+      ],
+      "title": "ModuleSelection",
+      "type": "object"
+    },
+    "PlanArtifact": {
+      "additionalProperties": false,
+      "properties": {
+        "artifact_key": {
+          "pattern": "^plans/plan-[0-9a-f]{32}/[0-9a-f]{64}\\.tfplan$",
+          "title": "Artifact Key",
+          "type": "string"
+        },
+        "backend_key": {
+          "const": "dev/managed/ec2/terraform.tfstate",
+          "title": "Backend Key",
+          "type": "string"
+        },
+        "config_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Config Sha256",
+          "type": "string"
+        },
+        "created_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "title": "Created At",
+          "type": "string"
+        },
+        "module_selection_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Module Selection Sha256",
+          "type": "string"
+        },
+        "plan_id": {
+          "pattern": "^plan-[0-9a-f]{32}$",
+          "title": "Plan Id",
+          "type": "string"
+        },
+        "plan_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Plan Sha256",
+          "type": "string"
+        },
+        "provider_version": {
+          "const": "6.66.0",
+          "title": "Provider Version",
+          "type": "string"
+        },
+        "request_id": {
+          "pattern": "^req-[0-9a-f]{32}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "source_commit": {
+          "pattern": "^[0-9a-f]{40}$",
+          "title": "Source Commit",
+          "type": "string"
+        },
+        "summary_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Summary Sha256",
+          "type": "string"
+        },
+        "terraform_version": {
+          "const": "1.14.8",
+          "title": "Terraform Version",
+          "type": "string"
+        },
+        "trace_id": {
+          "pattern": "^trace-[0-9a-f]{32}$",
+          "title": "Trace Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "request_id",
+        "trace_id",
+        "scope",
+        "plan_id",
+        "created_at",
+        "source_commit",
+        "module_selection_sha256",
+        "config_sha256",
+        "plan_sha256",
+        "summary_sha256",
+        "terraform_version",
+        "provider_version",
+        "backend_key",
+        "artifact_key"
+      ],
+      "title": "PlanArtifact",
+      "type": "object"
+    },
+    "PlanSummary": {
+      "additionalProperties": false,
+      "properties": {
+        "changes": {
+          "items": {
+            "$ref": "#/$defs/ResourceChange"
+          },
+          "maxItems": 32,
+          "title": "Changes",
+          "type": "array"
+        },
+        "counts": {
+          "$ref": "#/$defs/ChangeCounts"
+        },
+        "plan_id": {
+          "pattern": "^plan-[0-9a-f]{32}$",
+          "title": "Plan Id",
+          "type": "string"
+        },
+        "redaction_status": {
+          "const": "REDACTED",
+          "title": "Redaction Status",
+          "type": "string"
+        },
+        "request_id": {
+          "pattern": "^req-[0-9a-f]{32}$",
+          "title": "Request Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": "1.0",
+          "title": "Schema Version",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "trace_id": {
+          "pattern": "^trace-[0-9a-f]{32}$",
+          "title": "Trace Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema_version",
+        "request_id",
+        "trace_id",
+        "scope",
+        "plan_id",
+        "counts",
+        "changes",
+        "redaction_status"
+      ],
+      "title": "PlanSummary",
+      "type": "object"
+    },
+    "PrivateEC2Parameters": {
+      "additionalProperties": false,
+      "properties": {
+        "ebs_encrypted": {
+          "const": true,
+          "title": "Ebs Encrypted",
+          "type": "boolean"
+        },
+        "ebs_size_gb": {
+          "maximum": 50,
+          "minimum": 20,
+          "title": "Ebs Size Gb",
+          "type": "integer"
+        },
+        "imds_tokens": {
+          "const": "required",
+          "title": "Imds Tokens",
+          "type": "string"
+        },
+        "instance_type": {
+          "enum": [
+            "t3.micro",
+            "t3.small",
+            "t3.medium"
+          ],
+          "title": "Instance Type",
+          "type": "string"
+        },
+        "monitoring": {
+          "const": true,
+          "title": "Monitoring",
+          "type": "boolean"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9-]{1,39}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "operating_system": {
+          "const": "ubuntu-24.04",
+          "title": "Operating System",
+          "type": "string"
+        },
+        "public_ip": {
+          "const": false,
+          "title": "Public Ip",
+          "type": "boolean"
+        },
+        "subnet_type": {
+          "const": "private",
+          "title": "Subnet Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "instance_type",
+        "operating_system",
+        "subnet_type",
+        "public_ip",
+        "ebs_encrypted",
+        "ebs_size_gb",
+        "imds_tokens",
+        "monitoring"
+      ],
+      "title": "PrivateEC2Parameters",
+      "type": "object"
+    },
+    "ResourceChange": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "create",
+            "update",
+            "delete",
+            "replace",
+            "read",
+            "no_op"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "resource_type": {
+          "enum": [
+            "aws_instance",
+            "aws_ebs_volume",
+            "aws_volume_attachment"
+          ],
+          "title": "Resource Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "resource_type",
+        "action"
+      ],
+      "title": "ResourceChange",
+      "type": "object"
+    },
+    "RouteTable": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "route_table",
+          "title": "Kind",
+          "type": "string"
+        },
+        "resource_id": {
+          "pattern": "^rtb-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Resource Id",
+          "type": "string"
+        },
+        "vpc_id": {
+          "pattern": "^vpc-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Vpc Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "resource_id",
+        "vpc_id"
+      ],
+      "title": "RouteTable",
+      "type": "object"
+    },
+    "Scope": {
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "pattern": "^[0-9]{12}$",
+          "title": "Account Id",
+          "type": "string"
+        },
+        "environment": {
+          "const": "dev",
+          "title": "Environment",
+          "type": "string"
+        },
+        "region": {
+          "pattern": "^(us|eu|ap|sa|ca|me|af|il|mx)-[a-z]+-[1-9][0-9]?$",
+          "title": "Region",
+          "type": "string"
+        }
+      },
+      "required": [
+        "account_id",
+        "region",
+        "environment"
+      ],
+      "title": "Scope",
+      "type": "object"
+    },
+    "SecurityGroup": {
+      "additionalProperties": false,
+      "properties": {
+        "ingress_class": {
+          "enum": [
+            "NONE",
+            "RESTRICTED",
+            "PUBLIC",
+            "UNKNOWN"
+          ],
+          "title": "Ingress Class",
+          "type": "string"
+        },
+        "kind": {
+          "const": "security_group",
+          "title": "Kind",
+          "type": "string"
+        },
+        "resource_id": {
+          "pattern": "^sg-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Resource Id",
+          "type": "string"
+        },
+        "vpc_id": {
+          "pattern": "^vpc-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Vpc Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "resource_id",
+        "vpc_id",
+        "ingress_class"
+      ],
+      "title": "SecurityGroup",
+      "type": "object"
+    },
+    "Subnet": {
+      "additionalProperties": false,
+      "properties": {
+        "az": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$",
+          "title": "Az",
+          "type": "string"
+        },
+        "kind": {
+          "const": "subnet",
+          "title": "Kind",
+          "type": "string"
+        },
+        "map_public_ip_on_launch": {
+          "title": "Map Public Ip On Launch",
+          "type": "boolean"
+        },
+        "resource_id": {
+          "pattern": "^subnet-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Resource Id",
+          "type": "string"
+        },
+        "route_class": {
+          "enum": [
+            "PRIVATE",
+            "PUBLIC",
+            "UNKNOWN"
+          ],
+          "title": "Route Class",
+          "type": "string"
+        },
+        "vpc_id": {
+          "pattern": "^vpc-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Vpc Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "resource_id",
+        "vpc_id",
+        "az",
+        "route_class",
+        "map_public_ip_on_launch"
+      ],
+      "title": "Subnet",
+      "type": "object"
+    },
+    "Volume": {
+      "additionalProperties": false,
+      "properties": {
+        "encrypted": {
+          "title": "Encrypted",
+          "type": "boolean"
+        },
+        "instance_id": {
+          "anyOf": [
+            {
+              "pattern": "^i-([0-9a-f]{8}|[0-9a-f]{17})$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Instance Id"
+        },
+        "kind": {
+          "const": "ebs",
+          "title": "Kind",
+          "type": "string"
+        },
+        "resource_id": {
+          "pattern": "^vol-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Resource Id",
+          "type": "string"
+        },
+        "size_gb": {
+          "maximum": 65536,
+          "minimum": 1,
+          "title": "Size Gb",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "resource_id",
+        "instance_id",
+        "encrypted",
+        "size_gb"
+      ],
+      "title": "Volume",
+      "type": "object"
+    },
+    "Vpc": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "vpc",
+          "title": "Kind",
+          "type": "string"
+        },
+        "resource_id": {
+          "pattern": "^vpc-([0-9a-f]{8}|[0-9a-f]{17})$",
+          "title": "Resource Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "resource_id"
+      ],
+      "title": "Vpc",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "config_sha256": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Config Sha256"
+    },
+    "desired_state": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DesiredState"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "failure_code": {
+      "anyOf": [
+        {
+          "enum": [
+            "DISCOVERY_INCOMPLETE",
+            "INVALID_INTENT",
+            "UNSAFE_DESIGN",
+            "INVALID_CONFIG",
+            "INVALID_PLAN",
+            "STALE_INVENTORY",
+            "INTERNAL"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Failure Code"
+    },
+    "inventory": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/InventorySnapshot"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "module_selection": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ModuleSelection"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "plan": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlanArtifact"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "request": {
+      "$ref": "#/$defs/InfrastructureRequest"
+    },
+    "request_id": {
+      "pattern": "^req-[0-9a-f]{32}$",
+      "title": "Request Id",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "scope": {
+      "$ref": "#/$defs/Scope"
+    },
+    "status": {
+      "enum": [
+        "INTENT_VALIDATED",
+        "NEEDS_DISCOVERY",
+        "DISCOVERED",
+        "DESIGN_PROPOSED",
+        "MODULE_SELECTED",
+        "CONFIG_GENERATED",
+        "PLAN_VALIDATED",
+        "AWAITING_APPROVAL",
+        "REJECTED",
+        "FAILED"
+      ],
+      "title": "Status",
+      "type": "string"
+    },
+    "summary": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlanSummary"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "trace_id": {
+      "pattern": "^trace-[0-9a-f]{32}$",
+      "title": "Trace Id",
+      "type": "string"
+    },
+    "updated_at": {
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "title": "Updated At",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "request_id",
+    "trace_id",
+    "scope",
+    "updated_at",
+    "status",
+    "request"
+  ],
+  "title": "WorkflowState",
+  "type": "object"
+}

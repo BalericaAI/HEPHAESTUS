@@ -1,0 +1,168 @@
+{
+  "$defs": {
+    "ChangeCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "create": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Create",
+          "type": "integer"
+        },
+        "delete": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Delete",
+          "type": "integer"
+        },
+        "no_op": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "No Op",
+          "type": "integer"
+        },
+        "read": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Read",
+          "type": "integer"
+        },
+        "replace": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Replace",
+          "type": "integer"
+        },
+        "update": {
+          "maximum": 1000,
+          "minimum": 0,
+          "title": "Update",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "create",
+        "update",
+        "delete",
+        "replace",
+        "read",
+        "no_op"
+      ],
+      "title": "ChangeCounts",
+      "type": "object"
+    },
+    "ResourceChange": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "create",
+            "update",
+            "delete",
+            "replace",
+            "read",
+            "no_op"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "resource_type": {
+          "enum": [
+            "aws_instance",
+            "aws_ebs_volume",
+            "aws_volume_attachment"
+          ],
+          "title": "Resource Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "resource_type",
+        "action"
+      ],
+      "title": "ResourceChange",
+      "type": "object"
+    },
+    "Scope": {
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "pattern": "^[0-9]{12}$",
+          "title": "Account Id",
+          "type": "string"
+        },
+        "environment": {
+          "const": "dev",
+          "title": "Environment",
+          "type": "string"
+        },
+        "region": {
+          "pattern": "^(us|eu|ap|sa|ca|me|af|il|mx)-[a-z]+-[1-9][0-9]?$",
+          "title": "Region",
+          "type": "string"
+        }
+      },
+      "required": [
+        "account_id",
+        "region",
+        "environment"
+      ],
+      "title": "Scope",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "changes": {
+      "items": {
+        "$ref": "#/$defs/ResourceChange"
+      },
+      "maxItems": 32,
+      "title": "Changes",
+      "type": "array"
+    },
+    "counts": {
+      "$ref": "#/$defs/ChangeCounts"
+    },
+    "plan_id": {
+      "pattern": "^plan-[0-9a-f]{32}$",
+      "title": "Plan Id",
+      "type": "string"
+    },
+    "redaction_status": {
+      "const": "REDACTED",
+      "title": "Redaction Status",
+      "type": "string"
+    },
+    "request_id": {
+      "pattern": "^req-[0-9a-f]{32}$",
+      "title": "Request Id",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": "1.0",
+      "title": "Schema Version",
+      "type": "string"
+    },
+    "scope": {
+      "$ref": "#/$defs/Scope"
+    },
+    "trace_id": {
+      "pattern": "^trace-[0-9a-f]{32}$",
+      "title": "Trace Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "request_id",
+    "trace_id",
+    "scope",
+    "plan_id",
+    "counts",
+    "changes",
+    "redaction_status"
+  ],
+  "title": "PlanSummary",
+  "type": "object"
+}
