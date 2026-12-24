@@ -1,0 +1,12 @@
+{
+  "scope": {
+    "account_id": "111111111111",
+    "region": "us-east-1",
+    "environment": "dev"
+  },
+  "workload_vpc_id": "vpc-11111111111111111",
+  "subnet_ids": ["subnet-22222222222222222", "subnet-33333333333333333"],
+  "security_group_ids": ["sg-44444444444444444"],
+  "ami_ids": ["ami-55555555555555555"],
+  "ami_owner_id": "099720109477"
+}

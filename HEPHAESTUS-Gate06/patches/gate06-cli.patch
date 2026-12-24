@@ -1,0 +1,38 @@
+--- a/heph.py
++++ b/heph.py
+@@ -3,6 +3,7 @@
+ import argparse
+ import json
+ import sys
++import signal
+ from core.settings import load
+ from core.session import session, client
+ from integrations.bedrock.client import heartbeat
+@@ -10,10 +11,26 @@
+ 
+ def main():
+     parser=argparse.ArgumentParser(description=__doc__)
+-    parser.add_argument("command",choices=["identity","heartbeat"])
++    parser.add_argument("command",choices=["identity","heartbeat","discover"])
++    parser.add_argument("--snapshot",action="store_true",help="Include normalized inventory (sensitive IDs)")
+     args=parser.parse_args()
++    if args.snapshot and args.command!="discover":
++        parser.error("--snapshot is only valid with discover")
+     try:
+         settings=load()
++        if args.command=="discover":
++            from agents.discovery_agent import discover
++            # Linux private host: total diagnostic deadline includes STS.
++            def deadline(signum, frame):
++                raise TimeoutError("discovery deadline")
++            signal.signal(signal.SIGALRM,deadline)
++            signal.alarm(115)
++            try:
++                result,rc=discover(settings,show_snapshot=args.snapshot)
++                print(json.dumps(result))
++                return rc
++            finally:
++                signal.alarm(0)
+         s=session(settings)
+         if args.command=="identity":
+             print(json.dumps({"status":"IDENTITY_VERIFIED","role":"heph-dev-runtime","region":settings.region}))
