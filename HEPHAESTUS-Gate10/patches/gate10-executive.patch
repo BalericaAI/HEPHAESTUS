@@ -1,0 +1,96 @@
+--- a/heph.py
++++ b/heph.py
+@@ -1,5 +1,5 @@
+ #!/usr/bin/env python3
+-"""HEPHAESTUS Gate 09 CLI. Governed saved planning only; no apply."""
++"""HEPHAESTUS Gate 10 CLI. Durable plan-only workflow; no approve or apply."""
+ import argparse
+ import json
+ import sys
+@@ -11,10 +11,13 @@
+ 
+ def main():
+     parser=argparse.ArgumentParser(description=__doc__)
+-    parser.add_argument("command",choices=["identity","heartbeat","discover","reason","catalog","render","plan"])
++    parser.add_argument("command",choices=["identity","heartbeat","discover","reason","catalog","render","plan","workflow-start","workflow-resume","workflow-status"])
+     parser.add_argument("--snapshot",action="store_true",help="Include normalized inventory (sensitive IDs)")
+     parser.add_argument("--details",action="store_true",help="Show sensitive normalized IDs for reason or render")
++    parser.add_argument("--thread",help="Gate 10 workflow ID (resume/status only)")
+     args=parser.parse_args()
++    if (args.thread is not None)!=(args.command in {"workflow-resume","workflow-status"}):
++        parser.error("--thread is required only for workflow-resume or workflow-status")
+     if args.details and args.command not in {"reason","render"}:
+         parser.error("--details is only valid with reason or render")
+     if args.snapshot and args.command!="discover":
+@@ -25,6 +28,23 @@
+             print(json.dumps(catalog_report()))
+             return 0
+         settings=load()
++        if args.command.startswith("workflow-"):
++            import os
++            # No remote graph tracing, even if inherited from an operator environment.
++            os.environ["LANGSMITH_TRACING"]="false"
++            os.environ["LANGCHAIN_TRACING_V2"]="false"
++            from core.executive import run
++            from core.reasoning_input import MAX_INPUT
++            def deadline(signum,frame):
++                raise TimeoutError("workflow deadline")
++            signal.signal(signal.SIGALRM,deadline)
++            signal.alarm(15 if args.command=="workflow-status" else 480)
++            try:
++                raw=sys.stdin.buffer.read(MAX_INPUT+1) if args.command=="workflow-start" else None
++                report,rc=run(settings,args.command,raw=raw,thread=args.thread,
++                    on_thread=lambda t:print("THREAD_ID="+t,file=sys.stderr,flush=True))
++                print(json.dumps(report));return rc
++            finally:signal.alarm(0)
+         if args.command in {"reason","render","plan"}:
+             from core.reasoning_flow import run_reason
+             from core.catalog_flow import run_render
+--- a/infra/terraform/modules/runtime/cloud-init.sh.tftpl
++++ b/infra/terraform/modules/runtime/cloud-init.sh.tftpl
+@@ -6,7 +6,7 @@
+ chmod 0644 /etc/heph/settings.json
+ id heph >/dev/null 2>&1 || useradd --system --create-home --shell /usr/sbin/nologin heph
+ install -d -m 0755 /var/lib/heph
+-install -d -o heph -g heph -m 0700 /var/lib/heph/gate09
++install -d -o heph -g heph -m 0700 /var/lib/heph/gate09 /var/lib/heph/gate10
+ systemctl disable --now ssh.service ssh.socket >/dev/null 2>&1 || true
+ printf '%s' '${bootstrap_b64}' | base64 -d >/etc/heph/bootstrap.py
+ chmod 0600 /etc/heph/bootstrap.py
+--- a/scripts/operations/build_gate06_release.py
++++ b/scripts/operations/build_gate06_release.py
+@@ -29,7 +29,7 @@
+ LOCKS=["runtime/requirements.lock","runtime/gate05-requirements.lock"]
+ 
+ def build(target_file, *, gate="gate06", additional_files=(), generated_files=None):
+-    if gate not in {"gate06","gate07","gate08","gate09"}:raise ValueError("unsupported release gate")
++    if gate not in {"gate06","gate07","gate08","gate09","gate10"}:raise ValueError("unsupported release gate")
+     with target_file.open("rb") as f:raw=f.read(16385)
+     if len(raw)>16384:raise ValueError("target too large")
+     t=parse_contract(ApprovedTarget,raw)
+@@ -55,7 +55,7 @@
+         cmd=["uv","pip","install","--target",str(stage/"vendor"),"--python-platform","x86_64-manylinux2014",
+              "--python-version","3.12","--require-hashes","--only-binary",":all:",
+              "--index-url","https://pypi.org/simple"]
+-        for lock in LOCKS:cmd.extend(["-r",str(ROOT/lock)])
++        for lock in LOCKS+ (["runtime/gate10-requirements.lock"] if gate=="gate10" else []):cmd.extend(["-r",str(ROOT/lock)])
+         subprocess.run(cmd,check=True)
+         zipped=tmp/"terraform.zip"
+         with urllib.request.urlopen(URL,timeout=60) as resp,zipped.open("wb") as out:shutil.copyfileobj(resp,out)
+@@ -65,13 +65,15 @@
+             with z.open("terraform") as source:shutil.copyfileobj(source,f)
+         (stage/"bin/terraform").chmod(0o755)
+         archive=tmp/"release.tar.gz"
++        if gate=="gate10" and sum(p.stat().st_size for p in stage.rglob("*") if p.is_file() and "__pycache__" not in p.parts)>512*1024*1024:
++            raise ValueError("expanded archive too large")
+         with tarfile.open(archive,"w:gz") as tar:
+             for p in sorted(stage.rglob("*")):
+                 if p.is_symlink():raise ValueError("symlink in release")
+                 if "__pycache__" in p.parts:continue
+                 tar.add(p,arcname=p.relative_to(stage),recursive=False)
+         sha=digest(archive);dest=base/(sha+".tar.gz")
+-        if archive.stat().st_size>(400 if gate=="gate09" else 150)*1024*1024:raise ValueError("archive too large")
++        if archive.stat().st_size>(400 if gate in {"gate09","gate10"} else 150)*1024*1024:raise ValueError("archive too large")
+         with dest.open("xb") as f,archive.open("rb") as source:shutil.copyfileobj(source,f)
+         dest.chmod(0o600)
+         print("RELEASE_SHA256="+sha);print("RELEASE_FILE="+str(dest))
