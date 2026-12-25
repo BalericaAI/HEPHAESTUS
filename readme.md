@@ -18,7 +18,7 @@ The system is designed to convert natural-language requests into typed infrastru
 
 The research question is not whether an LLM can generate Terraform. It is whether an organization can safely delegate infrastructure engineering to an AI system while retaining control over identity, execution, communications, change authorization and audit evidence.
 
-**Project status:** v0.1.0 design baseline. Architecture and directory specifications are prepared; implementation, cloud deployment and security validation are pending. The examples below describe intended behavior, not demonstrated capabilities. This project is not production-ready.
+**Project status:** v0.1.0 implementation baseline. Gates 01–17 are published as cumulative gate folders with guides, validators, patches and passing offline test suites. Live AWS kernel-enforcement acceptance and Gates 18–26 remain pending. Examples below describe intended end-state behavior; only the published gates are demonstrated capabilities. This project is not production-ready.
 
 ## Contents
 
@@ -151,7 +151,7 @@ The project will test these controls rather than assume that installing them est
 
 ## Development roadmap
 
-Four epics, 26 globally numbered gates. The gate guides and validators are introduced progressively; links to future files are not presented as completed implementations.
+Four epics, 26 globally numbered gates. The gate guides and validators are introduced progressively; links to future files are not presented as completed implementations. Gates 01–17 are published; Gates 18–26 are pending.
 
 ### Epic I — Autonomous Infrastructure Management ([HEPH-1](https://theowaf.atlassian.net/browse/HEPH-1))
 
@@ -246,9 +246,13 @@ HEPHAESTUS/
 
 This is the target layout, not a claim that all files exist. See [directory.md](directory.md) for file-level ownership, gate mapping and dependency boundaries. `infra/terraform/catalog/` and `pyproject.toml` are canonical paths.
 
+### Distribution layout and assembly
+
+This repository publishes each implemented gate as a self-contained overlay folder (`HEPHAESTUS-Gate01/` through `HEPHAESTUS-Gate17/`). Assemble a working tree by copying each gate folder's contents onto your repository **in gate order**, then applying that gate's patch (for example `git apply patches/gate13-containment.patch`) before starting the next gate. Later gates assume every earlier gate's files and patches are already in place, and later patches modify earlier gates' files — do not skip gates or apply patches out of order. Each guide (`gates/gateNN.md`) lists the exact files its gate introduces and the commands to verify it.
+
 ## Getting started
 
-The current release is documentation-only. Do not attempt a full deployment from this README. Begin with Gate 01 once its guide and validator are published.
+Implementation Gates 01–17 are published. Do not attempt a full deployment from this README alone. Begin with `HEPHAESTUS-Gate01/gates/gate01.md` and proceed strictly in gate order; each guide lists its prerequisites, files, patch and validation steps.
 
 ### Prerequisites
 
@@ -361,8 +365,8 @@ Do not extract a generalized security platform until the HEPHAESTUS integration 
 | `README.md` | Project overview and implementation roadmap | Prepared |
 | [architecture.md](architecture.md) | Master architecture and trust boundaries | Prepared |
 | [directory.md](directory.md) | Repository structure and file ownership | Prepared |
-| `threat-model.md` | Threats, mitigations and security acceptance | Planned |
-| `gates/gate01.md` | First implementation guide | Planned |
+| `threat-model.md` | Threats, mitigations and security acceptance | Prepared |
+| Gate guides 01–17 | Per-gate implementation guides, validators and patches | Published |
 
 Use Jira project `HEPH` for gate tracking. Keep source changes small, reviewed and tied to gate acceptance evidence. Never mark a gate complete solely because code was generated or software installed.
 

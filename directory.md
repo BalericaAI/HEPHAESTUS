@@ -6,7 +6,7 @@
 | Project | HEPHAESTUS (HEPH) |
 | Organization | Daneel Center of Cloud, AI & DevOps |
 | Version | 0.1.0 |
-| Status | Proposed repository inventory; implementation pending |
+| Status | Target inventory; Gates 01–17 published as overlay folders, Gates 18–26 pending |
 | Architecture baseline | [architecture.md](architecture.md) v0.1.0 |
 | Roadmap | Four Epics, 26 Gates |
 | Initial platform | AWS development sandbox, Ubuntu Linux x86-64, Amazon Bedrock |
@@ -23,7 +23,11 @@ This document defines the intended HEPHAESTUS repository layout, the responsibil
 
 The repository is organized to make the separation between reasoning, infrastructure planning, independent governance, and deployment explicit. The directory structure alone does not enforce these boundaries: separate principals, processes, permissions, storage, and network controls must implement them.
 
-### 1.1 Scope and conventions
+### 1.1 Published distribution layout
+
+The GitHub repository publishes each implemented gate as a self-contained overlay folder (`HEPHAESTUS-Gate01/` through `HEPHAESTUS-Gate17/`). The single tree described in this document is the **assembled** result: copy each gate folder's contents onto your working repository in gate order, then apply that gate's patch (`git apply patches/gateNN-*.patch`, or `security/iam/gate04-identity.patch` for Gate 04) before starting the next gate. Later gates assume all earlier files and patches are in place; later patches modify earlier gates' files. Do not skip gates or apply patches out of order.
+
+### 1.2 Scope and conventions
 
 - `infra/terraform/catalog/` is the canonical approved module catalog. The earlier shorthand `infra/catalog/` in planning notes refers to this location; do not create a duplicate catalog.
 - `pyproject.toml` is the canonical Python project and dependency declaration. Choose and pin a reproducible dependency resolver/lock format at Gate 04. Any generated requirements export is derived, not a second source of truth.
