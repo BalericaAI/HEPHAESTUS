@@ -460,10 +460,11 @@ sudo systemctl show heph-pipelock.service \
 sudo /opt/heph/runtime/bin/pipelock version
 sudo ss -lntp | grep -E ':(18888|19090) '
 sudo stat -c '%a %U %G %n' /etc/heph/pipelock/config.json \
+  /etc/heph/pipelock/receipt-signing.key \
   /etc/heph/pipelock-scan-token /var/lib/heph/pipelock
 ~~~
 
-Expected: service UID and GID distinct from heph, both listeners on 127.0.0.1 only, config root:heph-pipe 0640, token root:heph 0640, state directory heph-pipe 0700. Do not print either secret-containing file.
+Expected: service UID and GID distinct from heph, both listeners on 127.0.0.1 only, config root:heph-pipe 0640, receipt-signing key root:heph-pipe 0640, token root:heph 0640, state directory heph-pipe 0700. Do not print any secret-containing file; the signing key file holds the Ed25519 private key and only its `public` field may be copied out for verification.
 
 Review the host's kernel/cgroup-BPF support and journal for whether the IPAddressDeny restriction is effective. A configured directive or an absent egress route is not a successful independent metadata-isolation test. Document this limit; Gate 13 must validate it before any complete network isolation claim. No credential retrieval test is needed at Gate 12.
 
@@ -498,7 +499,15 @@ Gate 11 must pass its independent kernel and audit probes. Then Gate 12 must run
 
 The application deliberately sends no real secret, no query to IMDS and no cloud API during this probe. The native proxy should record the prohibited CONNECT attempts, and the evaluation interface returns independent engine verdicts. Application logs carry only verdict metadata, not input text.
 
-Check the denied proxy events via journal. These are local operational records, not independently signed receipts. The actual implementation does not enable a receipt chain; flight recorder may report an advisory about no configured directory. Gate 15 will handle evidence integrity.
+Check the denied proxy events via journal. In addition to journal records, this release enables the Pipelock flight recorder with `require_receipts: true`: every proxy decision is written as a signed, hash-linked receipt under `/var/lib/heph/pipelock/evidence`, and allow-path traffic is forwarded only after its receipt is emitted. Root installs the Ed25519 signing key at `/etc/heph/pipelock/receipt-signing.key` during cloud-init; the service group can read it, the agent cannot. Verify the chain against the pinned public key, never against a key supplied by the receipts themselves:
+
+~~~bash
+PUB=$(sudo python3 -c "import json;print(json.load(open('/etc/heph/pipelock/receipt-signing.key'))['public'])")
+sudo -u heph-pipe /opt/heph/runtime/bin/pipelock verify-receipt \
+  --chain /var/lib/heph/pipelock/evidence --key "$PUB"
+~~~
+
+While the service is running, expect `VALID PREFIX, END UNPROVEN`: the transcript-root seal that anchors the chain tail is written only on clean shutdown, so a live check proves the recorded prefix, not tail completeness. Receipts for CONNECT tunnels record the decision and `host:port` target only, never tunnel contents — see the Gate 13 opaque-tunnel laboratory. Gate 15 will handle evidence integrity beyond the host.
 
 ### 7.3 Demonstrate fail-closed availability
 
@@ -553,7 +562,7 @@ for line in sys.stdin:
 
 Expected independent events include allowlisted AWS CONNECT tunnels and three real prohibited CONNECT classes. If a required AWS client has no tunnel record, stop and investigate SDK/provider routing. If a new AWS hostname appears, do not blindly allow it; review endpoint necessity and identity, patch exact hostname policy, rebuild and repeat acceptance.
 
-The root operator can inspect specific run's existing Gate 11 audit and `workflow.stderr` (the fixed launcher writes these into root-owned run directories). For the normal two reasoning calls, look for eight application verdicts — per model call: pre-send DLP and injection, post-response DLP and injection. They must be allow and carry valid scan IDs; the preflight checks are logged separately. These are returned Pipelock API verdicts captured by the application, not independently signed service-side receipts. Inspect the probe and monitor records. Do not log raw model input/output. Never upload unsanitized logs.
+The root operator can inspect specific run's existing Gate 11 audit and `workflow.stderr` (the fixed launcher writes these into root-owned run directories). For the normal two reasoning calls, look for eight application verdicts — per model call: pre-send DLP and injection, post-response DLP and injection. They must be allow and carry valid scan IDs; the preflight checks are logged separately. These are returned Pipelock API verdicts captured by the application, not independently signed service-side receipts; the independently signed record of the same decisions is the flight-recorder chain under `/var/lib/heph/pipelock/evidence` (section 7.2). Inspect the probe and monitor records. Do not log raw model input/output. Never upload unsanitized logs.
 
 Record the report with:
 - exact release, policy and build hashes (without token);
@@ -592,6 +601,7 @@ No workload resource created, updated or deleted. No state mutation or stale loc
 | Terraform provider not using intended proxy | Inspect exact environment and proxy evidence; do not open outbound internet. |
 | Valid model response rejected by scanner | Capture only sanitized evidence, review the detector and payload contract; no broad exemptions and no silent retries. |
 | Pipelock unavailable | Gate 12 preflight must fail closed; restore service through approved operator action. |
+| Allowed traffic blocked with receipt_emission_failed | `require_receipts` is intentional fail-closed behavior. Restore the recorder directory and signing key through approved operator action; never disable receipts to restore traffic. |
 | Unexpected network behavior | Stop, preserve approved evidence, investigate. Gate 13 will introduce and test mandatory egress containment. |
 
 The same runtime rotation caveats as Gate 11 hold. Destroying/replacing the host loses local plan/checkpoint and journal data, so preserve authorized sanitized evidence beforehand. Never remove or rewrite state to get acceptance to pass.

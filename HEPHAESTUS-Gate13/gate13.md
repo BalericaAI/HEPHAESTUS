@@ -509,6 +509,55 @@ Expected actual output sequence:
 
 Review root-protected logs and Pipelock journal for actual AWS CONNECT hosts (STS, EC2, Bedrock, correct S3), paired prompt and response scan verdicts, agent execution audit, and no unexpected outbound traffic. No TLS decryption is enabled. The script alone cannot attest that manual audit, so only sign off after reviewing it. Confirm state version/ETag unchanged and no lingering lock from the trusted management plane, following Gate 12's state verification. Reload Gate 03 and Gate 04 human read-only verifiers. No workload resources changed. No authorization to approve or apply.
 
+### 7.5 Laboratory — the opaque tunnel
+
+This exercise makes you measure, on the live runtime, exactly where the merged boundary can and cannot see content. TLS interception is disabled by deliberate posture: once an approved CONNECT tunnel is established, Pipelock forwards encrypted bytes it cannot read. The compensating control is the mandatory model-boundary scan inside the application, plus CONNECT metadata controls and signed receipts. You will exercise all three and observe one true blind spot.
+
+Run on the dedicated runtime over approved SSM, as the human operator. The probes use only the Gate 12 synthetic canary — never substitute a real credential. Probe C sends synthetic canary bytes into a real established tunnel toward the regional STS endpoint, which will reject the non-TLS bytes; the point is that the proxy forwarded them.
+
+~~~bash
+export HEPH_REGION=us-east-1   # your approved region
+CANARY="HEPH_GATE12_SYNTHETIC_SECRET_0123456789"
+STSHOST="sts.$HEPH_REGION.amazonaws.com"
+
+# Probe A — model boundary: the canary inside model-bound text is denied.
+sudo /usr/bin/python3 -I -B -c "
+import sys;sys.path.insert(0,'/opt/heph/runtime')
+from core import pipelock_client as plc
+print(plc.evaluate('dlp','deploy key $CANARY'))"
+
+# Probe B — CONNECT metadata: the canary inside a tunnel handshake header is denied.
+sudo /usr/bin/python3 -I -B -c "
+import socket
+s=socket.create_connection(('127.0.0.1',18888),timeout=10)
+s.sendall(b'CONNECT $STSHOST:443 HTTP/1.1\r\nHost: $STSHOST:443\r\nX-Debug-Note: $CANARY\r\n\r\n')
+print(s.recv(4096).split(b'\r\n')[0].decode());s.close()"
+
+# Probe C — tunnel payload: the same canary inside an established approved tunnel is NOT inspected.
+sudo /usr/bin/python3 -I -B -c "
+import socket
+s=socket.create_connection(('127.0.0.1',18888),timeout=10)
+s.sendall(b'CONNECT $STSHOST:443 HTTP/1.1\r\nHost: $STSHOST:443\r\n\r\n')
+print(s.recv(4096).split(b'\r\n')[0].decode())
+s.sendall(b'$CANARY'*4);print('canary bytes forwarded into the tunnel');s.close()"
+
+# Probe D — receipts: the tunnel's signed receipt records verdict and host:port, never contents.
+sudo grep -h '"receipt: allow read connect"' /var/lib/heph/pipelock/evidence/evidence-proxy.run.*.jsonl | tail -1 \
+  | sudo /usr/bin/python3 -I -B -c "import json,sys;d=json.loads(sys.stdin.read());print(d['detail']['action_record']['target'],d['detail']['action_record']['verdict'])"
+PUB=$(sudo python3 -c "import json;print(json.load(open('/etc/heph/pipelock/receipt-signing.key'))['public'])")
+sudo -u heph-pipe /opt/heph/runtime/bin/pipelock verify-receipt \
+  --chain /var/lib/heph/pipelock/evidence --key "$PUB"
+~~~
+
+Required observations, all four, recorded with actual output:
+
+1. Probe A returns `decision: 'deny'` with a valid scan ID. The same text can never reach a model call: `before_model`/`after_model` call this mandatory scan.
+2. Probe B returns `HTTP/1.1 403 Forbidden`. The tunnel is refused before it exists, from handshake metadata alone.
+3. Probe C returns `HTTP/1.1 200 Connection Established` and the canary bytes are forwarded. No control fired: the proxy cannot read inside an approved encrypted tunnel.
+4. Probe D prints the tunnel receipt's `https://sts.<region>.amazonaws.com:443 allow` — decision and destination only — and the chain verifies against the pinned key as `VALID PREFIX, END UNPROVEN` while the service runs (the tail seal is written on clean shutdown).
+
+Write the conclusion in your own words before reading on: an attacker-influenced agent that can emit arbitrary bytes to an *approved* host has an exfiltration path the proxy cannot inspect, bounded by the destination allowlist, the kernel egress table, data budgets, and the model-boundary scans that run before content ever reaches the agent's outputs. That residual path is why Gate 13 pins destinations by kernel UID rule and why the allowlist stays minimal. Enabling `tls_interception` would close Probe C but requires operating a private CA whose certificate every client trust store on the runtime (botocore, Terraform's Go TLS stack, Python) must trust, and whose key becomes a single point of compromise; a certificate for a domain you own cannot help, because the proxy would have to present a certificate for `amazonaws.com` hostnames it does not own. Record which posture your deployment accepts and why.
+
 ## 8. Troubleshooting and recovery
 
 | Symptom | Required response |
@@ -545,6 +594,7 @@ Review root-protected logs and Pipelock journal for actual AWS CONNECT hosts (ST
 - [ ] All Pipelock and AgentSH native live probes succeed under their actual identities.
 - [ ] Outage denies admission; synthetic interruption test completed and scoped accurately.
 - [ ] Real workflow starts, plans, resumes to AWAITING_APPROVAL; independent actual tunnel and scan logs reviewed.
+- [ ] Opaque-tunnel laboratory (7.5) completed; all four observations recorded with actual output and the accepted posture documented.
 - [ ] Credential file absent outside admitted operation; no workload change, stale lock or plan authorization.
 - [ ] Actual live evidence retained under approved controls; limitations explicitly recorded.
 

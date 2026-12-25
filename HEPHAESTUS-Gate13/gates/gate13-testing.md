@@ -34,3 +34,16 @@ The pinned artifacts used were Linux AMD64 AgentSH v0.20.6, Pipelock v3.9.0, Ter
 6. Preserve sanitized evidence, clearly recording scope and residual risks.
 
 Gate status: **OFFLINE PASS / LIVE ACCEPTANCE PENDING**. No deployment authorized.
+
+## Addendum — 2026-12-25: opaque-tunnel laboratory added
+
+Section 7.5 of the gate guide adds a four-probe laboratory exercising visibility at each layer. All four probes were executed offline on the authoring host against the real pinned Pipelock v3.9.0 binary with the generated production-shape configuration and receipts enabled:
+
+| Probe | Result |
+|---|---|
+| A — synthetic canary in model-bound text at the scan API | PASS — `decision: deny` with valid scan ID |
+| B — same canary in a CONNECT handshake header to an approved host | PASS — `HTTP/1.1 403 Forbidden`, tunnel refused from metadata |
+| C — same canary as payload inside an established approved tunnel | PASS (expected blind spot) — `200 Connection Established`, bytes forwarded uninspected |
+| D — signed receipt for the probe-C tunnel | PASS — records verdict and `host:port` only; chain verifies against the pinned key |
+
+Remaining on target, appended to the live list: execute the section 7.5 laboratory on the dedicated runtime over approved SSM and record the four observations with actual output.
