@@ -7,7 +7,7 @@
 | Organization | Daneel Center of Cloud, AI & DevOps |
 | Version | 0.1.0 — architecture baseline |
 | Date | 2026-12-19 |
-| Status | Proposed design; implementation and security validation pending |
+| Status | Gates 01–17 implemented and offline-validated; live enforcement acceptance and Gates 18–26 pending |
 | Initial environment | AWS development sandbox, Linux x86-64, Amazon Bedrock |
 | Project tracking | [HEPH-1](https://theowaf.atlassian.net/browse/HEPH-1) · [HEPH-2](https://theowaf.atlassian.net/browse/HEPH-2) · [HEPH-3](https://theowaf.atlassian.net/browse/HEPH-3) · [HEPH-4](https://theowaf.atlassian.net/browse/HEPH-4) |
 
