@@ -1,0 +1,17 @@
+# HEPHAESTUS line-ending policy.
+# Catalog files, lock files, modules and patches are verified by exact SHA-256
+# digests. Checking them out with CRLF (Windows core.autocrlf=true) changes their
+# bytes and fails verification, so every text file is stored and checked out as LF
+# regardless of local Git settings.
+* text=auto eol=lf
+
+# Binary files: never convert.
+*.pdf    binary
+*.zip    binary
+*.gz     binary
+*.tgz    binary
+*.png    binary
+*.jpg    binary
+*.jpeg   binary
+*.gif    binary
+*.ico    binary
