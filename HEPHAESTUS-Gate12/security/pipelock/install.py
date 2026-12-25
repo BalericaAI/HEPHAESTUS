@@ -29,6 +29,10 @@ def main():
     secret=secrets.token_hex(32)
     cd=Path("/etc/heph/pipelock")
     cd.mkdir(mode=0o750);os.chown(cd,0,p.pw_gid);cd.chmod(0o750)
+    # Root-generated receipt-signing key; service group may read, agent may not.
+    key=cd/"receipt-signing.key"
+    subprocess.run([str(b),"signing","key","generate","--purpose","receipt-signing","--out",str(key)],check=True,stdout=subprocess.DEVNULL)
+    os.chown(key,0,p.pw_gid);key.chmod(0o640)
     exclusive(cd/"config.json",(json.dumps(config(cfg["account"],cfg["region"],secret),indent=2)+"\n").encode(),0o640,p.pw_gid)
     exclusive(Path("/etc/heph/pipelock-scan-token"),(secret+"\n").encode(),0o640,h.pw_gid)
     service=Path("/etc/systemd/system/heph-pipelock.service")

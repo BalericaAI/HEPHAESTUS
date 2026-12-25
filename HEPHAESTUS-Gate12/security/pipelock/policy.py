@@ -29,6 +29,8 @@ def config(account,region,token):
           "patterns":[{"name":"HEPH synthetic canary","regex":PATTERN,"severity":"critical"}]},
         "request_body_scanning":{"enabled":True,"action":"block","scan_headers":True,"header_mode":"all","content_entropy_enabled":True,"content_entropy_action":"block"},
         "response_scanning":{"enabled":True,"action":"block","include_defaults":True},
+        "flight_recorder":{"enabled":True,"dir":"/var/lib/heph/pipelock/evidence","require_receipts":True,
+          "sign_checkpoints":True,"signing_key_path":"/etc/heph/pipelock/receipt-signing.key"},
         "websocket_proxy":{"enabled":False},
         "logging":{"format":"json","output":"stdout","include_allowed":True,"include_blocked":True},
         "scan_api":{"listen":f"127.0.0.1:{SCAN_PORT}","auth":{"bearer_tokens":[token]},
